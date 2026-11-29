@@ -1,0 +1,3 @@
+# Soul
+
+Built by Perirun and maintained by QA.army to give coding agents eyes on real browsers, iOS Simulators, and Android devices at $0. OpenDeviceRouter owns deterministic routing, file-locked free-tier reservations, spend refusals, verified teardown, and `odr.receipt/v1` closure proofs — never test judgment, secret storage, or account creation. Every provider fact requires a dated first-party source, and every benchmark figure comes directly from committed CI runs. Default to free-only safety: refuse whenever billing cannot be ruled out, release every session on exit, and prove closure from the provider itself.
