@@ -13,8 +13,8 @@ function allowanceIndex(provider: Provider, connection: Connection): number {
 /**
  * Pulls the provider's own usage figure and records it. If the provider reports more than odr
  * measured (a dashboard, another machine, or a lost worker), the difference is added to the ledger
- * so free-only routing stops earlier, never later. AWS Device Farm sums metered device minutes
- * across every project; if that sum cannot be completed the call throws and nothing is recorded.
+ * so free-only routing accounts for usage outside this installation. Device Farm requires the
+ * account trial balance and completed meters. A failed refresh invalidates the previous reading.
  */
 export async function reconcile(
   provider: Provider,
@@ -25,13 +25,29 @@ export async function reconcile(
   const now = opts.now ?? new Date();
   const month = now.toISOString().slice(0, 7);
   let providerMinutes: number;
+  let trialTotal: number | undefined;
   let period = month;
   if (provider.id === "appetize") {
     const { appetizeUsage } = await import("./drivers/appetize.js");
     providerMinutes = await appetizeUsage(env, month);
   } else if (provider.id === "aws-device-farm") {
-    const { createDeviceFarmCli, meteredDeviceMinutes } = await import("./drivers/aws-device-farm-api.js");
-    providerMinutes = await meteredDeviceMinutes(opts.deviceFarm ?? createDeviceFarmCli(env));
+    const { accountTrial, createDeviceFarmCli, meteredDeviceMinutes } = await import("./drivers/aws-device-farm-api.js");
+    const api = opts.deviceFarm ?? createDeviceFarmCli(env);
+    try {
+      const usage = await meteredDeviceMinutes(api);
+      const trial = await accountTrial(api);
+      trialTotal = trial.total;
+      providerMinutes = Math.max(usage, trial.total - trial.remaining);
+    } catch (error) {
+      // A previous fresh reading cannot authorize a new free session after an unsuccessful refresh.
+      withLock(home, (state) => {
+        const connection = state.connections[provider.id];
+        if (connection && (!connection.reconciliation_failed_at || Date.parse(connection.reconciliation_failed_at) <= now.getTime())) {
+          connection.reconciliation_failed_at = now.toISOString();
+        }
+      });
+      throw error;
+    }
     period = "one_time";
   } else {
     throw Object.assign(new Error(`${provider.id} has no usage API odr can read; free-only routing treats its remaining allowance as an estimate`), {
@@ -65,7 +81,11 @@ export async function reconcile(
         note: `reconcile ${period}: provider reported ${providerMinutes} min, odr had ${local}`,
       });
     }
-    const rec: Reconciliation = { provider: provider.id, at: now.toISOString(), period, provider_minutes: providerMinutes, local_minutes: local };
+    const rec: Reconciliation = { provider: provider.id, at: now.toISOString(), period, provider_minutes: providerMinutes, local_minutes: local,
+      ...(trialTotal !== undefined ? { trial_total: trialTotal } : {}) };
+    if (connection.reconciliation_failed_at && Date.parse(connection.reconciliation_failed_at) <= now.getTime()) {
+      delete connection.reconciliation_failed_at;
+    }
     state.reconciliations.push(rec);
     return { ...rec, added_minutes: added };
   });

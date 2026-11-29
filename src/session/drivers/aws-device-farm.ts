@@ -145,11 +145,13 @@ export function createAwsDeviceFarmDriver(deps: DeviceFarmDriverDeps = {}): Driv
         arn: projectArn,
         filters: [
           { attribute: "PLATFORM", operator: "EQUALS", values: [want] },
+          { attribute: "DEVICE_TYPE", operator: "EQUALS", values: ["PHYSICAL"] },
           { attribute: "AVAILABILITY", operator: "EQUALS", values: ["AVAILABLE"] },
         ],
       });
       const model = ctx.profile.model !== "*" ? ctx.profile.model.toLowerCase() : ctx.request.model?.toLowerCase();
-      const device = listed.devices.find((d) => !model || (d.name ?? d.model ?? "").toLowerCase().includes(model));
+      const device = listed.devices.find((d) => d.type === "PHYSICAL" && d.platform === want
+        && (!model || (d.name ?? d.model ?? "").toLowerCase().includes(model)));
       if (!device?.arn) throw new Error(`no available ${want} device in the Device Farm project`);
       deviceArn = device.arn;
       ctx.onLocator(locator());
@@ -166,6 +168,9 @@ export function createAwsDeviceFarmDriver(deps: DeviceFarmDriverDeps = {}): Driv
       ctx.onLocator(locator());
       await poll(async () => (await client().getRemoteAccessSession(sessionArn!)).remoteAccessSession?.status, "RUNNING", "remote access session");
       const live = (await client().getRemoteAccessSession(sessionArn)).remoteAccessSession;
+      if (live.device?.arn !== deviceArn || live.device.type !== "PHYSICAL" || live.device.platform !== want) {
+        throw new Error("Device Farm did not confirm the selected physical device for this session");
+      }
       controls = deps.controls(live);
       startedAt = now();
       const reported = live.device;

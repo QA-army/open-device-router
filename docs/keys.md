@@ -34,7 +34,7 @@ Fastest path: `odr keys` prints this for the providers you have not connected ye
 - Set it locally: `export AWS_DEVICE_FARM_PROJECT_ARN=...` `export AWS_REGION=...` `export AWS_ROLE_ARN=...` `export AWS_WEB_IDENTITY_TOKEN_FILE=...` `export AWS_ACCESS_KEY_ID=...` `export AWS_SECRET_ACCESS_KEY=...` `export AWS_SESSION_TOKEN=...`
 - Set it for GitHub Actions: `gh secret set AWS_DEVICE_FARM_PROJECT_ARN` `gh secret set AWS_REGION` `gh secret set AWS_ROLE_ARN` `gh secret set AWS_WEB_IDENTITY_TOKEN_FILE` `gh secret set AWS_ACCESS_KEY_ID` `gh secret set AWS_SECRET_ACCESS_KEY` `gh secret set AWS_SESSION_TOKEN`
 - Record the connection: `odr connect aws-device-farm --done`
-- Note: Standard AWS credential chain. Prefer short-lived role credentials over long-lived user keys. Set AWS_DEVICE_FARM_PROJECT_ARN to the project. A CloudFormation quick-create link that provisions a least-privilege role is proposed and not built. `odr reconcile aws-device-farm` sums metered device minutes; free-only routing refuses until that figure is fresh.
+- Note: Standard AWS credential chain. Prefer short-lived role credentials over long-lived user keys. Set AWS_DEVICE_FARM_PROJECT_ARN to the project. A CloudFormation quick-create link that provisions a least-privilege role is proposed and not built. `odr reconcile aws-device-farm` checks the account trial balance and metered usage. Free-only routing requires a fresh confirmed balance.
 - Source: https://agent-device.dev/docs/aws-device-farm
 
 ## GitHub-hosted runners

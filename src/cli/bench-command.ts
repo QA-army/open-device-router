@@ -176,5 +176,8 @@ export async function cmdBench(args: string[]): Promise<void> {
     if (!values.submit) console.log(`share:  odr bench submit ${base}.json   (opens a public GitHub issue)`);
   }
   if (values.submit) submit(`${base}.json`, result);
-  if (result.summary.cold.ok === 0 && result.summary.warm.ok === 0) process.exitCode = 1;
+  const { cold, warm } = result.summary;
+  if (cold.ok + warm.ok === 0 || (cold.n > 0 && cold.ok === 0) || (warm.n > 0 && warm.ok === 0)) {
+    process.exitCode = 1;
+  }
 }

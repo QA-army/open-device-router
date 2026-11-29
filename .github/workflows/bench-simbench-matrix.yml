@@ -31,6 +31,7 @@ on:
       - "src/bench/**"
       - "src/cli/bench-command.ts"
       - "bench/fixtures/**"
+      - "bench/select-simulator-xcode.py"
       - ".github/workflows/bench-simbench-matrix.yml"
 
 permissions:
@@ -76,6 +77,7 @@ jobs:
               .filter((x) => x.isAvailable && x.platform === "iOS")
               .sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }));
             console.log(r.slice(0, 2).map((x) => x.identifier).join(" "));')
+          [[ -n "$list" ]] || { echo "No available iOS runtimes"; exit 1; }
           echo "Runtimes: $list"
           echo "list=$list" >> "$GITHUB_OUTPUT"
       - name: SimBench
@@ -88,7 +90,9 @@ jobs:
             args=(--platform ios --runtime "$rt" --cold "$COLD" --warm "$WARM" --out "$out"
                   --cost-rate 0.062 --cost-sku actions_macos --cost-source "$PRICING_URL")
             [ -n "$PARALLEL" ] && args+=(--parallel "$PARALLEL")
-            npm run -s odr -- bench "${args[@]}" || status=1
+            developer_dir=$(python3 bench/select-simulator-xcode.py "$rt") || { status=1; continue; }
+            echo "$rt uses $developer_dir"
+            DEVELOPER_DIR="$developer_dir" npm run -s odr -- bench "${args[@]}" || status=1
           done
           mkdir -p bench/tmp/cards
           find bench/tmp/out -name '*.png' -exec mv {} bench/tmp/cards/ \;

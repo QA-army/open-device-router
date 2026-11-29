@@ -53,7 +53,7 @@ For a request `{surface, minutes, parallel}` every allowance of every provider i
 7. The session fits the provider's session-length and concurrency caps.
 8. A provider with no session driver is skipped (`adapter_stub`). Onboarding can still record the account.
 9. The allowance has not expired and has enough left.
-10. Free-only mode refuses an allowance that bills on overage unless a provider usage figure was recorded in the last 24 hours and the confirmed remainder covers the session. `odr reconcile aws-device-farm` sums metered device minutes across every project. If a session is still open or a meter is missing, reconcile fails and the router keeps refusing.
+10. Free-only mode refuses an allowance that bills on overage unless a provider usage figure was recorded in the last 24 hours and the confirmed remainder covers the session. `odr reconcile aws-device-farm` checks the account trial total and remaining minutes, then accounts for metered device use and outstanding local reservations. Missing trial data, an open session, or an incomplete usage reading invalidates the previous balance.
 
 Eligible allowances are ordered: your own hardware, public-repository runners, daily, monthly, open-source program, one-time trial. Capacity that renews is spent before capacity that does not. Ties go to the allowance with the most left, then by provider id.
 

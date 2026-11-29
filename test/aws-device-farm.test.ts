@@ -31,6 +31,7 @@ function homeWithReconcile(): string {
     period: "one_time",
     provider_minutes: 0,
     local_minutes: 0,
+    trial_total: 1000,
   });
   saveState(s, h);
   return h;
@@ -56,7 +57,7 @@ interface Fake {
   calls: string[];
   status: string;
   metered?: number;
-  devices: { arn: string; name: string; platform: string; os: string; availability: string }[];
+  devices: { arn: string; name: string; platform: string; os: string; availability: string; type: string }[];
 }
 
 function fakeApi(): Fake {
@@ -65,8 +66,9 @@ function fakeApi(): Fake {
     calls,
     status: "RUNNING",
     metered: 1,
-    devices: [{ arn: "device-1", name: "Pixel", platform: "ANDROID", os: "14", availability: "AVAILABLE" }],
+    devices: [{ arn: "device-1", name: "Pixel", platform: "ANDROID", os: "14", availability: "AVAILABLE", type: "PHYSICAL" }],
     api: {
+      async getAccountSettings() { return { trialMinutes: { total: 1000, remaining: 1000 } }; },
       async listProjects() {
         calls.push("listProjects");
         return { projects: [{ arn: CREDS.AWS_DEVICE_FARM_PROJECT_ARN! }] };
@@ -92,7 +94,7 @@ function fakeApi(): Fake {
       },
       async getRemoteAccessSession() {
         calls.push("getSession");
-        const row: RemoteSession = { arn: "session-1", status: fake.status, deviceMinutes: fake.metered === undefined ? undefined : { metered: fake.metered } };
+        const row: RemoteSession = { arn: "session-1", status: fake.status, device: fake.devices[0], deviceMinutes: fake.metered === undefined ? undefined : { metered: fake.metered } };
         return { remoteAccessSession: row };
       },
       async stopRemoteAccessSession() {
@@ -179,7 +181,8 @@ test("a mocked Device Farm session uploads, starts metered, stops, deletes, and 
 test("a failed allocation still stops the session and deletes the upload", async () => {
   const h = homeWithReconcile();
   const fake = fakeApi();
-  fake.devices = [];
+  // No physical match. Even an otherwise matching emulator must never produce a physical receipt.
+  fake.devices[0]!.type = "VIRTUAL";
   await assert.rejects(
     allocate(
       { surface: "android-real", minutes: 5, build_format: "apk" },
@@ -195,6 +198,7 @@ test("a failed allocation still stops the session and deletes the upload", async
 test("cancel releases the remote session", async () => {
   const h = homeWithReconcile();
   const fake = fakeApi();
+  fake.devices[0] = { ...fake.devices[0]!, name: "iPhone", platform: "IOS", os: "18" };
   const s = await allocate({ surface: "ios-real", minutes: 5 }, { home: h, providers, drivers: { "aws-device-farm": moduleFor(fake) }, handleSignals: false });
   const receipt = await s.release("cancelled");
   assert.equal(receipt.outcome, "cancelled");
@@ -297,11 +301,19 @@ test("reconcile records the Device Farm total and a later route sees the reduced
   api.listRuns = async () => ({ runs: [] });
   const rec = await reconcile(aws, { home: h, deviceFarm: api, now: new Date("2026-11-26T12:00:00Z") });
   assert.equal(rec.provider_minutes, 40);
+  assert.equal(rec.trial_total, 1000);
   assert.equal(rec.period, "one_time");
   assert.equal(rec.added_minutes, 40);
   const state = loadState(h);
   assert.equal(state.usage[0]!.source, "provider");
   assert.equal(state.usage[0]!.amount, 40);
+  api.getAccountSettings = async () => ({ trialMinutes: { total: 250, remaining: 6 } });
+  const refreshed = await reconcile(aws, { home: h, deviceFarm: api, now: new Date("2026-11-26T12:01:00Z") });
+  assert.equal(refreshed.provider_minutes, 244);
+  assert.equal(refreshed.trial_total, 250);
+  api.getAccountSettings = async () => ({});
+  await assert.rejects(reconcile(aws, { home: h, deviceFarm: api, now: new Date("2026-11-26T12:02:00Z") }), /trial total/);
+  assert.equal(loadState(h).connections[aws.id]?.reconciliation_failed_at, "2026-11-26T12:02:00.000Z");
 });
 
 test("the AWS CLI client puts no credential in the argument list", async () => {

@@ -72,9 +72,14 @@ test("free-only refuses AWS Device Farm until reconcile confirms the trial still
 test("AWS free-only routes only after a fresh reconcile that covers the session", () => {
   const s = stateWith("aws-device-farm");
   const req = { surface: "android-real" as const, minutes: 30 };
-  s.reconciliations.push({ provider: "aws-device-farm", at: "2026-11-22T11:00:00Z", period: "one_time", provider_minutes: 0, local_minutes: 0 });
+  s.reconciliations.push({ provider: "aws-device-farm", at: "2026-11-22T11:00:00Z", period: "one_time", provider_minutes: 0, local_minutes: 0, trial_total: 1000 });
   const fresh = route(req, providers, s, now);
   assert.equal(fresh.chosen?.provider, "aws-device-farm");
+  s.reconciliations[0]!.trial_total = 12;
+  assert.equal(route(req, providers, s, now).chosen, undefined);
+  delete s.reconciliations[0]!.trial_total;
+  assert.equal(route(req, providers, s, now).considered.find((c) => c.provider === "aws-device-farm")?.skip, "overage_bills_remaining_unverified");
+  s.reconciliations[0]!.trial_total = 1000;
   assert.equal(fresh.chosen?.basis, "provider_reconciled");
   assert.equal(fresh.chosen?.remaining, 1000);
   s.reconciliations[0]!.provider_minutes = 980;
@@ -82,7 +87,7 @@ test("AWS free-only routes only after a fresh reconcile that covers the session"
   assert.equal(tight.chosen, undefined);
   assert.equal(tight.considered.find((c) => c.provider === "aws-device-farm")?.skip, "not_enough_remaining");
   const stale = stateWith("aws-device-farm");
-  stale.reconciliations.push({ provider: "aws-device-farm", at: "2026-11-21T11:00:00Z", period: "one_time", provider_minutes: 0, local_minutes: 0 });
+  stale.reconciliations.push({ provider: "aws-device-farm", at: "2026-11-21T11:00:00Z", period: "one_time", provider_minutes: 0, local_minutes: 0, trial_total: 1000 });
   assert.equal(route(req, providers, stale, now).considered.find((c) => c.provider === "aws-device-farm")?.skip, "overage_bills_remaining_unverified");
 });
 

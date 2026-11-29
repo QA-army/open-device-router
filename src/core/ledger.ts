@@ -20,6 +20,8 @@ import type { Allowance, Surface } from "./types.js";
 
 export interface Connection {
   connected_at: string;
+  /** A failed account refresh prevents spending against an older successful balance. */
+  reconciliation_failed_at?: string;
   /** Plan on the provider account, e.g. "starter". Undefined = default free plan. */
   plan?: string;
   /** Narrows the provider's surfaces, e.g. a Linux machine that cannot run iOS Simulator. */
@@ -78,6 +80,8 @@ export interface Reconciliation {
   period: string;
   provider_minutes: number;
   local_minutes: number;
+  /** Account-specific Device Farm ceiling from GetAccountSettings. Older records omit it. */
+  trial_total?: number;
 }
 
 export interface State {

@@ -72,8 +72,8 @@ credentials:
   source: https://agent-device.dev/docs/aws-device-farm
   notes: Standard AWS credential chain. Prefer short-lived role credentials over long-lived user keys.
     Set AWS_DEVICE_FARM_PROJECT_ARN to the project. A CloudFormation quick-create link that provisions
-    a least-privilege role is proposed and not built. `odr reconcile aws-device-farm` sums metered
-    device minutes; free-only routing refuses until that figure is fresh.
+    a least-privilege role is proposed and not built. `odr reconcile aws-device-farm` checks the account
+    trial balance and metered usage. Free-only routing requires a fresh confirmed balance.
 allowances:
   - type: one_time
     amount: 1000

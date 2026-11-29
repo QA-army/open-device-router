@@ -80,6 +80,7 @@ Definitions. Every time is milliseconds from the start of the sample unless the 
 | `tap_to_change_ms` | not measured (simctl has no input) | `adb shell input tap` at the centre until the red share is below 20% | Android only |
 
 - Fixture: the apps in `bench/fixtures/`, built from source on the machine before the first sample. Build time is recorded as `method.fixture_build_excluded_ms` and is not in any sample.
+- The CI iOS matrix selects an installed Xcode with the closest same-major simulator SDK for each requested runtime. The result records the selected Xcode. Missing matching toolchains fail setup.
 - Cold, iOS: a new simulator per sample, deleted afterwards. Device type is the newest plain "iPhone N" for the runtime unless `--device-type` is given.
 - Cold, Android: without `--avd`, odr creates an AVD named `odr-simbench` from the newest installed system image (CI pins `system-images;android-34;google_apis;x86_64`) and starts it with `-wipe-data -no-snapshot-load`. With `--avd`, the user's AVD is started with `-no-snapshot-load -no-snapshot-save` and its data is kept, which is a cold boot of an already set-up device. `method.cold` says which.
 - Screenshots are polled every 250 ms, so any frame time can be late by up to one screenshot round trip plus 250 ms.

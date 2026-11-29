@@ -21,7 +21,7 @@ Machine-readable catalog: `odr onboard --json`, or `import { onboardingCatalog, 
 Built path, against the Device Farm API:
 
 - Set `AWS_DEVICE_FARM_PROJECT_ARN` and a normal AWS credential (profile, access key pair, or web identity). odr checks that one of those is present and does not read it.
-- `odr reconcile aws-device-farm` sums metered device minutes on every project (remote-access sessions and automated runs). An open session or a missing meter makes reconcile fail.
+- `odr reconcile aws-device-farm` checks the account’s actual trial minutes and metered usage on its projects. Missing trial data, an open session, or a missing meter prevents a free-only reservation. [AWS account trial minutes](https://docs.aws.amazon.com/devicefarm/latest/APIReference/API_TrialMinutes.html)
 - Free-only routing uses that figure for 24 hours. It refuses when the remainder cannot cover the session, rounded up to a whole minute, or when the figure is missing or stale.
 - A session uploads an apk or ipa, creates a metered remote-access session, and on every exit stops the session and deletes the upload. Closure is `GetRemoteAccessSession` status `COMPLETED`.
 - Pixel control is not attached yet. The driver refuses before `CreateRemoteAccessSession` unless a test (or a future agent-device attach) supplies an interactor, so a metered session is not opened and then abandoned. Live AWS was not called from CI.

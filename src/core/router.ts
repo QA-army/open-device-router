@@ -257,10 +257,16 @@ function evaluate(
   const rec = lastReconciliation(state, p.id);
   let remaining = left.remaining;
   let basis: RemainingBasis = a.unit === "unlimited" ? "unlimited" : "local_estimate";
-  if (rec && now.getTime() - Date.parse(rec.at) < RECONCILE_FRESH_MS && Date.parse(rec.at) >= left.window.start.getTime()) {
+  const confirmsAccount = p.id !== "aws-device-farm" || (typeof rec?.trial_total === "number" && Number.isFinite(rec.trial_total) && rec.trial_total >= 0);
+  const refreshed = !connection.reconciliation_failed_at || (rec && Date.parse(rec.at) > Date.parse(connection.reconciliation_failed_at));
+  if (rec && confirmsAccount && refreshed && now.getTime() - Date.parse(rec.at) < RECONCILE_FRESH_MS && Date.parse(rec.at) >= left.window.start.getTime()) {
     // Trust the provider's figure when it is higher than what odr recorded.
     const extra = Math.max(0, rec.provider_minutes - left.used);
     remaining = Math.max(0, remaining - extra);
+    if (rec.trial_total !== undefined) {
+      const accountRemaining = rec.trial_total - Math.max(rec.provider_minutes, left.used) - left.reserved;
+      remaining = Math.min(remaining, Math.max(0, accountRemaining));
+    }
     basis = "provider_reconciled";
   } else if (a.overage === "stops" || a.overage === "throttled") {
     basis = "provider_stops";

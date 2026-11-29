@@ -358,7 +358,16 @@ export async function runSimbench(opts: SimbenchOptions): Promise<SimbenchResult
       log(`  cold ${i + 1}/${opts.cold}: ${s.ok ? `boot ${fmt(s.boot_ms)}, first frame ${fmt(s.run_to_first_frame_ms)}` : `failed: ${s.error}`}`);
       samples.push(s);
     }
-    samples.push(...(await iosWarmSamples(t, fixture.path, opts.warm, log)));
+    try {
+      samples.push(...(await iosWarmSamples(t, fixture.path, opts.warm, log)));
+    } catch (error) {
+      // A failed warm-device setup still owes the caller its cold measurements.
+      const message = `warm device setup failed: ${errorText(error)}`;
+      log(message);
+      for (let index = 0; index < opts.warm; index += 1) {
+        samples.push({ kind: "warm", index, ok: false, tap_to_change_ms: null, error: message });
+      }
+    }
     if (opts.parallel?.length) parallel = await iosParallel(t, fixture.path, opts.parallel, log);
   } else {
     const sdk = findSdk();

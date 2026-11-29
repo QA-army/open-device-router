@@ -27,12 +27,13 @@ export interface RemoteSession {
   stopped?: string;
   billingMethod?: string;
   deviceMinutes?: DeviceMinutes;
-  device?: { arn?: string; name?: string; platform?: string; os?: string; model?: string };
+  device?: Partial<DeviceRow>;
   appUpload?: string;
 }
 
 export interface DeviceRow {
   arn: string;
+  type?: string;
   name?: string;
   platform?: string;
   os?: string;
@@ -65,6 +66,7 @@ export interface ProjectRow {
  * ListDevices, ListProjects, ListRemoteAccessSessions, ListRuns) so tests can mock the SDK surface.
  */
 export interface DeviceFarmApi {
+  getAccountSettings(): Promise<{ trialMinutes?: { total?: number; remaining?: number } }>;
   listProjects(nextToken?: string): Promise<{ projects: ProjectRow[]; nextToken?: string }>;
   listDevices(input: { arn: string; filters?: { attribute: string; operator: string; values: string[] }[] }, nextToken?: string): Promise<{ devices: DeviceRow[]; nextToken?: string }>;
   createUpload(input: { projectArn: string; name: string; type: "ANDROID_APP" | "IOS_APP"; contentType: string }): Promise<{ upload: UploadRow }>;
@@ -127,6 +129,10 @@ export function createDeviceFarmCli(env: NodeJS.ProcessEnv, exec: AwsExec = defa
     return body ?? {};
   };
   return {
+    async getAccountSettings() {
+      const body = await call("get-account-settings", []);
+      return (body.accountSettings ?? {}) as { trialMinutes?: { total?: number; remaining?: number } };
+    },
     async listProjects(nextToken) {
       const body = await call("list-projects", nextToken ? ["--next-token", nextToken] : []);
       return { projects: (body.projects as ProjectRow[]) ?? [], nextToken: body.nextToken as string | undefined };
@@ -171,6 +177,18 @@ export function createDeviceFarmCli(env: NodeJS.ProcessEnv, exec: AwsExec = defa
 
 export function unconfirmed(message: string): Error & { code: string } {
   return Object.assign(new Error(message), { code: "usage_unconfirmed" });
+}
+
+/** AccountSettings.trialMinutes is the provider's account-wide free allowance, including past projects. */
+export async function accountTrial(api: DeviceFarmApi): Promise<{ total: number; remaining: number }> {
+  const { trialMinutes } = await api.getAccountSettings();
+  const total = trialMinutes?.total;
+  const remaining = trialMinutes?.remaining;
+  if (typeof total !== "number" || typeof remaining !== "number" || !Number.isFinite(total) || !Number.isFinite(remaining)
+    || remaining < 0 || remaining > total) {
+    throw unconfirmed("Device Farm did not confirm the account's trial total and remaining minutes");
+  }
+  return { total, remaining };
 }
 
 function meteredOf(row: { arn?: string; status?: string; billingMethod?: string; deviceMinutes?: DeviceMinutes }, kind: string): number {
