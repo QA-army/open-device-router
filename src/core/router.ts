@@ -1,6 +1,6 @@
 import {
   costInUnits,
-  lastReconciliation,
+  type RemainingBasis,
   openSessions,
   remainingFor,
   spentThisMonth,
@@ -79,7 +79,7 @@ export type SkipReason =
   | "over_monthly_cap";
 
 /** How sure odr is that the remaining allowance is real. */
-export type RemainingBasis = "unlimited" | "provider_reconciled" | "provider_stops" | "local_estimate";
+export type { RemainingBasis } from "./ledger.js";
 
 export interface Candidate {
   provider: string;
@@ -114,7 +114,7 @@ export const TYPE_ORDER: AllowanceType[] = [
   "one_time",
 ];
 
-const RECONCILE_FRESH_MS = 24 * 3_600_000;
+
 
 export function resolveSurface(req: RouteRequest): Surface {
   if (req.surface) return req.surface;
@@ -254,23 +254,7 @@ function evaluate(
   }
 
   const left = remainingFor(state, p.id, index, a, connection, now);
-  const rec = lastReconciliation(state, p.id);
-  let remaining = left.remaining;
-  let basis: RemainingBasis = a.unit === "unlimited" ? "unlimited" : "local_estimate";
-  const confirmsAccount = p.id !== "aws-device-farm" || (typeof rec?.trial_total === "number" && Number.isFinite(rec.trial_total) && rec.trial_total >= 0);
-  const refreshed = !connection.reconciliation_failed_at || (rec && Date.parse(rec.at) > Date.parse(connection.reconciliation_failed_at));
-  if (rec && confirmsAccount && refreshed && now.getTime() - Date.parse(rec.at) < RECONCILE_FRESH_MS && Date.parse(rec.at) >= left.window.start.getTime()) {
-    // Trust the provider's figure when it is higher than what odr recorded.
-    const extra = Math.max(0, rec.provider_minutes - left.used);
-    remaining = Math.max(0, remaining - extra);
-    if (rec.trial_total !== undefined) {
-      const accountRemaining = rec.trial_total - Math.max(rec.provider_minutes, left.used) - left.reserved;
-      remaining = Math.min(remaining, Math.max(0, accountRemaining));
-    }
-    basis = "provider_reconciled";
-  } else if (a.overage === "stops" || a.overage === "throttled") {
-    basis = "provider_stops";
-  }
+  const { remaining, basis } = left;
   base.remaining = remaining;
   base.basis = basis;
   if (left.expired) return skip("allowance_expired");

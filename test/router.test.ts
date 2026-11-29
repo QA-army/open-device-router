@@ -76,6 +76,10 @@ test("AWS free-only routes only after a fresh reconcile that covers the session"
   const fresh = route(req, providers, s, now);
   assert.equal(fresh.chosen?.provider, "aws-device-farm");
   s.reconciliations[0]!.trial_total = 12;
+  const aws = providers.find((p) => p.id === "aws-device-farm")!;
+  const left = remainingFor(s, aws.id, 0, aws.allowances[0]!, s.connections[aws.id]!, now);
+  assert.equal(left.remaining, 12);
+  assert.equal(left.basis, "provider_reconciled");
   assert.equal(route(req, providers, s, now).chosen, undefined);
   delete s.reconciliations[0]!.trial_total;
   assert.equal(route(req, providers, s, now).considered.find((c) => c.provider === "aws-device-farm")?.skip, "overage_bills_remaining_unverified");

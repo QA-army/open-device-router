@@ -259,6 +259,7 @@ function cmdStatus(argv: string[]): void {
         unit: a.unit,
         used: left.used,
         remaining: Number.isFinite(left.remaining) ? left.remaining : "unlimited",
+        remaining_basis: left.basis,
         expired: left.expired,
         resets_or_expires: left.window.end?.toISOString() ?? null,
       });
@@ -266,18 +267,19 @@ function cmdStatus(argv: string[]): void {
   }
   if (values.json) return void console.log(JSON.stringify(out, null, 2));
   if (out.length === 0) return void console.log("Nothing connected. Try `odr connect local` or `odr providers`.");
-  const rows = [["PROVIDER", "ALLOWANCE", "USED", "LEFT (estimate)", "RESETS / EXPIRES (UTC)"]];
+  const rows = [["PROVIDER", "ALLOWANCE", "USED", "LEFT", "BASIS", "RESETS / EXPIRES (UTC)"]];
   for (const r of out) {
     rows.push([
       String(r.provider),
       `${r.type} ${r.unit}`,
       String(r.used),
       r.expired ? "expired" : String(r.remaining),
+      String(r.remaining_basis),
       r.resets_or_expires ? String(r.resets_or_expires).slice(0, 16).replace("T", " ") : "-",
     ]);
   }
   console.log(table(rows));
-  console.log("\nLEFT is odr's own count (sessions it ran plus `odr record`), net of open reservations. `odr reconcile <id>` pulls the provider's figure where it has a usage API.");
+  console.log("\nLEFT includes open reservations. A fresh provider balance is marked provider_reconciled. Use `odr reconcile <id>` to refresh supported providers.");
 }
 
 function cmdPlan(argv: string[]): void {
