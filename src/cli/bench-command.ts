@@ -4,6 +4,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { renderCard } from "../bench/card.js";
 import { fmt, runSimbench, SIMBENCH_SCHEMA, type SimbenchResult } from "../bench/simbench.js";
+import { cleanSampleDiagnostics } from "../../bench/schema/diagnostics.mjs";
 import { validateSimbench } from "../bench/validate.js";
 
 export const BENCH_HELP = `odr bench - SimBench: cold and warm simulator/emulator sessions on this machine
@@ -46,7 +47,10 @@ function count(v: string | undefined, fallback: number, name: string): number {
   return n;
 }
 
-export function issueBody(r: SimbenchResult): string {
+export function issueBody(input: SimbenchResult): string {
+  const r = cleanSampleDiagnostics(input);
+  const errors = validateSimbench(r);
+  if (errors.length) throw new Error(`Invalid SimBench result: ${errors.join("; ")}`);
   const s = r.summary;
   const lines = [
     `Platform: ${r.platform}`,
@@ -75,7 +79,7 @@ function submit(file: string, r: SimbenchResult): void {
   } catch (e) {
     const detail = e instanceof Error ? e.message.split("\n")[0] : String(e);
     console.log(`could not submit with gh (${detail}).`);
-    console.log(`Open ${ISSUE_FORM} and paste the contents of ${file} into the result field.`);
+    console.log(`Open ${ISSUE_FORM} and use the checked JSON from ${bodyFile}.`);
   }
 }
 

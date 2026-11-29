@@ -60,7 +60,8 @@ npm run check
 
 ## Benchmarks
 
-- Do not add or edit files in `bench/results/` by hand. The workflow writes them.
+- The workflows generate files under `bench/results/` and package the result changes as a review artifact. Open the artifact from the completed workflow or intake issue. Check its SHA-256 manifest and recorded base revision, then apply `results.patch` to a clean engineering branch with `git apply --check --index results.patch` followed by `git apply --index results.patch`.
+- Review the staged result files and regenerate the summary with `npm run bench:summarize`. Use the authenticated QA.army Engineering account to open the results PR. Merge after the required QA.army check passes for that head and its matching artifact.
 - Do not edit `bench/RESULTS.md`. Run `npm run bench:summarize`.
 - A new runner script needs its measurement defined in `bench/METHODOLOGY.md` in the same pull request.
 - To add a provider to the benchmark, its entry must record what its terms say about publishing results.

@@ -1,14 +1,12 @@
 name: simbench-intake
 
-# A "SimBench result" issue becomes a pull request that adds one file under
-# bench/results/simbench/self-reported/. A maintainer reviews and merges it; nothing lands on main here.
+# Validate a submitted result and prepare its generated changes for an engineering pull request.
 on:
   issues:
     types: [opened, labeled]
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
   issues: write
 
 concurrency:
@@ -24,6 +22,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: main
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -41,25 +40,16 @@ jobs:
         run: |
           set -o pipefail
           node bench/summarize.mjs 2>&1 | tee /tmp/summarize.log
-      - name: Open a pull request
+      - id: review
+        uses: ./.github/actions/benchmark-review
+      - name: Link the result for maintainer review
+        if: steps.review.outputs.artifact-url != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          FILE: ${{ steps.parse.outputs.file }}
           NUMBER: ${{ github.event.issue.number }}
+          REVIEW_URL: ${{ steps.review.outputs.artifact-url }}
         run: |
-          branch="simbench/issue-${NUMBER}"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$branch"
-          git add -- "$FILE" bench/RESULTS.md bench/leaderboard.json README.md
-          git commit -m "bench: self-reported SimBench result from #${NUMBER}"
-          git push --force origin "$branch"
-          if ! gh pr view "$branch" >/dev/null 2>&1; then
-            gh pr create --base main --head "$branch" \
-              --title "bench: self-reported SimBench result from #${NUMBER}" \
-              --body "Adds \`${FILE}\` from #${NUMBER}. Checked by schema and summary recomputation only; not reproduced. Closes #${NUMBER} on merge."
-          fi
-          gh issue comment "$NUMBER" --body "Thanks. The result passed the schema and consistency checks and is in a pull request for review: $(gh pr view "$branch" --json url -q .url)"
+          gh issue comment "$NUMBER" --body "The result passed schema and consistency checks. A maintainer can open an engineering pull request from [the generated changes]($REVIEW_URL)."
       - name: Report a problem
         if: failure()
         env:

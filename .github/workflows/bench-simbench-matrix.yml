@@ -20,7 +20,7 @@ on:
         default: "1,2,4"
         required: false
       publish:
-        description: Commit results to main (only from main)
+        description: Prepare results for review (only from main)
         type: boolean
         default: true
   schedule:
@@ -92,11 +92,26 @@ jobs:
             [ -n "$PARALLEL" ] && args+=(--parallel "$PARALLEL")
             developer_dir=$(python3 bench/select-simulator-xcode.py "$rt") || { status=1; continue; }
             echo "$rt uses $developer_dir"
-            DEVELOPER_DIR="$developer_dir" npm run -s odr -- bench "${args[@]}" || status=1
+            # Preserve completed phases if a hosted runner cancels during its parallel ramp.
+            diagnostics="bench/tmp/diagnostics/${rt##*.}.log"
+            mkdir -p bench/tmp/diagnostics
+            set -o pipefail
+            DEVELOPER_DIR="$developer_dir" npm run -s odr -- bench "${args[@]}" | tee >(awk '
+              /^  (cold|warm) [0-9]+\/[0-9]+: failed:/ { print $1, $2, "failed"; fflush(); next }
+              /^  (cold|warm) [0-9]+\/[0-9]+: (boot |[0-9.]+ s to first frame)/ { print; fflush() }
+              /^parallel N=[0-9]+: booting [0-9]+ simulators? at once$/ { print; fflush() }
+              /^  [0-9]+\/[0-9]+ ok, median (n\/a|[0-9.]+ s), slowest (n\/a|[0-9.]+ s)$/ { print; fflush() }
+            ' > "$diagnostics") || status=1
           done
           mkdir -p bench/tmp/cards
           find bench/tmp/out -name '*.png' -exec mv {} bench/tmp/cards/ \;
           exit $status
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: diagnostic-phases-${{ matrix.runner }}-${{ github.run_attempt }}
+          path: bench/tmp/diagnostics/
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -159,17 +174,18 @@ jobs:
           path: bench/tmp/cards
           if-no-files-found: ignore
 
-  publish:
+  prepare-review:
     needs: [ios, android]
     if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event.inputs.publish == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v7
         with:
           ref: main
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -182,18 +198,4 @@ jobs:
           merge-multiple: true
       - name: Rebuild RESULTS.md from the result files
         run: node bench/summarize.mjs --drop-rejected
-      - name: Commit results
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add bench/results bench/RESULTS.md bench/leaderboard.json README.md
-          if git diff --cached --quiet; then
-            echo "No new result files."
-            exit 0
-          fi
-          git commit -m "bench: SimBench results from run ${GITHUB_RUN_ID}"
-          for attempt in 1 2 3; do
-            git pull --rebase origin main && git push origin HEAD:main && exit 0
-            sleep 5
-          done
-          exit 1
+      - uses: ./.github/actions/benchmark-review

@@ -50,11 +50,11 @@ export const ios = {
   launch: (udid: string, bundleId: string) => sh("xcrun", ["simctl", "launch", udid, bundleId]),
   terminate: (udid: string, bundleId: string) => trySh("xcrun", ["simctl", "terminate", udid, bundleId]),
   uninstall: (udid: string, bundleId: string) => trySh("xcrun", ["simctl", "uninstall", udid, bundleId]),
-  async screenshot(udid: string): Promise<Buffer> {
+  async screenshot(udid: string, timeout = 60_000): Promise<Buffer> {
     const dir = mkdtempSync(join(tmpdir(), "odr-shot-"));
     const file = join(dir, "s.png");
     try {
-      await sh("xcrun", ["simctl", "io", udid, "screenshot", "--type=png", file], { timeout: 60_000 });
+      await sh("xcrun", ["simctl", "io", udid, "screenshot", "--type=png", file], { timeout });
       return readFileSync(file);
     } finally {
       rmSync(dir, { recursive: true, force: true });

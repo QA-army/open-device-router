@@ -86,14 +86,14 @@ Definitions. Every time is milliseconds from the start of the sample unless the 
 - Screenshots are polled every 250 ms, so any frame time can be late by up to one screenshot round trip plus 250 ms.
 - Parallel (`--parallel 1,2,4,8`, iOS only in v1): at each level N, N cold samples start at the same time. A level passes when every device reaches the fixture's first frame. Levels run in ascending order. The run stops at the first level where any device fails, or where the median time to first frame exceeds 2x the N=1 median. `max_ok_n` is the highest level that passed both checks. This rule was written before any parallel number was published.
 - Cost (CI only): the median cold run to first frame times the runner's published per-minute rate ([GitHub runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing), `actions_macos` $0.062, `actions_linux` $0.006). It is an estimate: GitHub bills whole minutes per job, and public repositories run standard runners at no charge.
-- Environment recorded: OS version and build, chip, machine model, CPU count, RAM, Xcode version, power source, how many simulators were already booted, runner label and image. Not recorded: hostname, username, serial number, device UDID. The schema is closed, so a file with extra environment fields fails validation.
+- Environment recorded: OS version and build, chip, machine model, CPU count, RAM, Xcode version, power source, how many simulators were already booted, runner label and image. Not recorded: hostname, username, serial number, device UDID. Sample failures retain their phase and available timing. Shareable result files omit raw device command arguments and emulator logs. The schema rejects extra environment fields.
 
 Tiers. `bench/RESULTS.md` keeps them in separate tables and never ranks one against another.
 
 | Tier | Where it comes from | Checks |
 | --- | --- | --- |
 | `ci-verified` | `bench-simbench-matrix` in this repository | schema, summary recomputed from samples, run URL in this repository |
-| `self-reported` | a "SimBench result" issue, turned into a pull request by `simbench-intake` and merged by a maintainer | schema, summary recomputed from samples, consent checkbox. Not reproduced |
+| `self-reported` | a "SimBench result" issue, validated by `simbench-intake` and submitted by a maintainer in a pull request | schema, summary recomputed from samples, consent checkbox. Not reproduced |
 | `vendor-submitted` | a provider running SimBench on its own service | not accepted yet; needs a published procedure first |
 
 ## Statistics

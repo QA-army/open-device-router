@@ -7,6 +7,7 @@ import { VERSION } from "../version.js";
 import { android, ensureSimbenchAvd, findSdk, listAvds, startEmulator, waitForBoot, type AndroidSdk, type RunningEmulator } from "./android.js";
 import { benchEnvironment, benchHarness, type BenchEnvironment } from "./env.js";
 import { isFixtureFirstFrame, isFixtureTapped } from "./frames.js";
+import { sampleDiagnostic } from "../../bench/schema/diagnostics.mjs";
 import { ios, pickIosTarget, type IosTarget } from "./ios.js";
 import { BOOT_FRAME_TIMEOUT_MS, errorText, FRAME_TIMEOUT_MS, median, now, packageRoot, since, sleep } from "./util.js";
 
@@ -90,17 +91,17 @@ export interface SimbenchOptions {
 
 const POLL_MS = 250;
 
-export async function pollFrame(capture: () => Promise<Buffer>, accept: (png: Buffer) => boolean, timeoutMs = FRAME_TIMEOUT_MS): Promise<Buffer> {
+export async function pollFrame(capture: (remainingMs: number) => Promise<Buffer>, accept: (png: Buffer) => boolean, timeoutMs = FRAME_TIMEOUT_MS): Promise<Buffer> {
   const deadline = now() + timeoutMs;
   let last: unknown;
   while (now() < deadline) {
     try {
-      const png = await capture();
-      if (accept(png)) return png;
+      const png = await capture(Math.max(1, Math.ceil(deadline - now())));
+      if (now() <= deadline && accept(png)) return png;
     } catch (e) {
       last = e;
     }
-    await sleep(POLL_MS);
+    if (now() < deadline) await sleep(Math.min(POLL_MS, deadline - now()));
   }
   throw new Error(`frame did not appear within ${Math.round(timeoutMs / 1000)} s${last ? ` (last error: ${errorText(last)})` : ""}`);
 }
@@ -121,6 +122,11 @@ export function buildFixture(platform: "ios" | "android", sdk?: AndroidSdk): { p
 
 // ---------------------------------------------------------------- iOS
 
+function pollIosFixtureFrame(udid: string): Promise<Buffer> {
+  // A blocked simctl process should leave time for another capture within the existing first-frame budget.
+  return pollFrame(remaining => ios.screenshot(udid, Math.min(FRAME_TIMEOUT_MS / 2, remaining)), isFixtureFirstFrame);
+}
+
 async function iosColdSample(target: IosTarget, app: string, index: number, label: string): Promise<Sample> {
   const s: Sample = { kind: "cold", index, ok: false, tap_to_change_ms: null };
   let udid: string | undefined;
@@ -138,12 +144,12 @@ async function iosColdSample(target: IosTarget, app: string, index: number, labe
     t = now();
     await ios.launch(udid, FIXTURE_ID);
     s.launch_step_ms = since(t);
-    await pollFrame(() => ios.screenshot(udid!), isFixtureFirstFrame);
+    await pollIosFixtureFrame(udid);
     s.launch_to_first_frame_ms = since(t);
     s.run_to_first_frame_ms = since(t0);
     s.ok = true;
   } catch (e) {
-    s.error = errorText(e);
+    s.error = sampleDiagnostic(e);
   } finally {
     if (udid) {
       const t = now();
@@ -173,12 +179,12 @@ async function iosWarmSamples(target: IosTarget, app: string, count: number, log
         const t = now();
         await ios.launch(udid, FIXTURE_ID);
         s.launch_step_ms = since(t);
-        await pollFrame(() => ios.screenshot(udid), isFixtureFirstFrame);
+        await pollIosFixtureFrame(udid);
         s.launch_to_first_frame_ms = since(t);
         s.run_to_first_frame_ms = since(t0);
         s.ok = true;
       } catch (e) {
-        s.error = errorText(e);
+        s.error = sampleDiagnostic(e);
       }
       log(`  warm ${i + 1}/${count}: ${s.ok ? `${fmt(s.run_to_first_frame_ms)} to first frame` : `failed: ${s.error}`}`);
       out.push(s);
@@ -259,7 +265,7 @@ async function androidColdSample(sdk: AndroidSdk, avd: string, wipe: boolean, ap
     s.ok = true;
     s.tap_to_change_ms = await androidTap(sdk, emu.serial, frame).catch(() => null);
   } catch (e) {
-    s.error = `${errorText(e)}${emu ? ` | emulator log tail: ${emu.log()}` : ""}`;
+    s.error = sampleDiagnostic(e);
   } finally {
     if (emu) {
       const t = now();
@@ -294,7 +300,7 @@ async function androidWarmSamples(sdk: AndroidSdk, avd: string, apk: string, cou
         s.ok = true;
         s.tap_to_change_ms = await androidTap(sdk, emu.serial, frame).catch(() => null);
       } catch (e) {
-        s.error = errorText(e);
+        s.error = sampleDiagnostic(e);
       }
       log(`  warm ${i + 1}/${count}: ${s.ok ? `${fmt(s.run_to_first_frame_ms)} to first frame, tap ${fmt(s.tap_to_change_ms ?? null)}` : `failed: ${s.error}`}`);
       out.push(s);
@@ -360,9 +366,9 @@ export async function runSimbench(opts: SimbenchOptions): Promise<SimbenchResult
     }
     try {
       samples.push(...(await iosWarmSamples(t, fixture.path, opts.warm, log)));
-    } catch (error) {
+    } catch {
       // A failed warm-device setup still owes the caller its cold measurements.
-      const message = `warm device setup failed: ${errorText(error)}`;
+      const message = "Warm device setup failed";
       log(message);
       for (let index = 0; index < opts.warm; index += 1) {
         samples.push({ kind: "warm", index, ok: false, tap_to_change_ms: null, error: message });
