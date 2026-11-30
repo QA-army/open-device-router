@@ -1,0 +1,54 @@
+#!/bin/bash
+# Delegate the original commands unchanged. Observe only devices created by this trial.
+if [[ ${1:-} != simctl || -z ${ODR_SIMBENCH_DIAGNOSTICS:-} || -z ${ODR_SIMBENCH_OWNER:-} ]]; then
+  exec /usr/bin/xcrun "$@"
+fi
+original=("$@")
+shift
+set_args=()
+if [[ ${1:-} == --set ]]; then
+  set_args=(--set "$2")
+  shift 2
+fi
+if [[ ${1:-} == bootstatus && ${3:-} == -b && $# == 3 ]]; then
+  here=${BASH_SOURCE[0]%/*}
+  # simctl remains the timed child. Drain the side stream even if the optional observer fails.
+  exec /usr/bin/xcrun "${original[@]}" > >(/usr/bin/tee >(python3 "$here/boot.py" "$2" "${set_args[@]}"; /bin/cat >/dev/null))
+fi
+# The boot observer maps only an independently matched UUID and job owner to this private directory.
+if [[ -z ${ODR_SIMBENCH_CAPTURE_MAP:-} || ! ${2:-} =~ ^[[:xdigit:]-]{36}$ ]]; then
+  exec /usr/bin/xcrun "${original[@]}"
+fi
+target=$ODR_SIMBENCH_CAPTURE_MAP/$2
+if [[ ! -f "$target/label" ]]; then
+  exec /usr/bin/xcrun "${original[@]}"
+fi
+if [[ ${1:-} == launch && ${3:-} == dev.odr.fixture && $# == 3 ]]; then
+  : > "$target/launched"
+  exec /usr/bin/xcrun "${original[@]}"
+fi
+if [[ ${1:-} != io || ${3:-} != screenshot || ${4:-} != --type=png || $# != 5 ]]; then
+  exec /usr/bin/xcrun "${original[@]}"
+fi
+phase=boot
+if [[ -f "$target/launched" ]]; then phase=fixture; fi
+start=$SECONDS
+/usr/bin/xcrun "${original[@]}" &
+child=$!
+trap '
+  kill -TERM "$child" 2>/dev/null || true
+  wait "$child" 2>/dev/null || true
+  echo "terminated $((SECONDS-start))" >> "$target/$phase.counts"
+  trap - TERM
+  kill -TERM "$$"
+' TERM
+wait "$child"
+status=$?
+if [[ $status == 0 ]]; then
+  # Both paths are in the runner's temporary filesystem. Link without copying or decoding on the timed path.
+  /bin/ln -f "$5" "$target/$phase-last.png" 2>/dev/null || true
+  echo "completed $((SECONDS-start))" >> "$target/$phase.counts"
+else
+  echo "failed $((SECONDS-start))" >> "$target/$phase.counts"
+fi
+exit "$status"

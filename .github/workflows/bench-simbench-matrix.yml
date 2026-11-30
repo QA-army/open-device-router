@@ -33,6 +33,7 @@ on:
       - "bench/fixtures/**"
       - "bench/select-simulator-xcode.py"
       - ".github/scripts/check-simbench-trial.mjs"
+      - ".github/scripts/simbench-diagnostics/**"
       - ".github/workflows/bench-simbench-matrix.yml"
 
 permissions:
@@ -96,6 +97,13 @@ jobs:
         run: |
           node .github/scripts/check-simbench-trial.mjs --inventory
           node -e 'console.log("ODR_SIMBENCH_OWNER=" + require("node:crypto").randomUUID())' >> "$GITHUB_ENV"
+      - name: Observe owned simulator boot and frame delivery
+        run: |
+          mkdir -p bench/tmp/diagnostics/boot
+          capture_map=$(mktemp -d "${TMPDIR%/}/odr-simbench-captures.XXXXXXXX")
+          echo "ODR_SIMBENCH_CAPTURE_MAP=$capture_map" >> "$GITHUB_ENV"
+          echo "$GITHUB_WORKSPACE/.github/scripts/simbench-diagnostics" >> "$GITHUB_PATH"
+          echo "ODR_SIMBENCH_DIAGNOSTICS=$GITHUB_WORKSPACE/bench/tmp/diagnostics/boot" >> "$GITHUB_ENV"
       - name: SimBench
         env:
           RUNTIMES: ${{ steps.runtimes.outputs.list }}
@@ -128,6 +136,12 @@ jobs:
       - name: Verify task simulators were removed
         if: always() && steps.ownership.outcome == 'success'
         run: node --import tsx .github/scripts/check-simbench-trial.mjs --verify-release
+      - name: Summarize fixture captures and remove temporary pixels
+        if: always() && env.ODR_SIMBENCH_CAPTURE_MAP != ''
+        run: |
+          [[ "$ODR_SIMBENCH_CAPTURE_MAP" == "${TMPDIR%/}"/odr-simbench-captures.* && -d "$ODR_SIMBENCH_CAPTURE_MAP" && ! -L "$ODR_SIMBENCH_CAPTURE_MAP" ]]
+          trap 'rm -rf -- "$ODR_SIMBENCH_CAPTURE_MAP"' EXIT
+          node .github/scripts/simbench-diagnostics/frames.mjs
       - uses: actions/upload-artifact@v7
         if: always()
         with:
