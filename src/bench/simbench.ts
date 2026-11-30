@@ -8,7 +8,7 @@ import { android, ensureSimbenchAvd, findSdk, listAvds, startEmulator, waitForBo
 import { benchEnvironment, benchHarness, type BenchEnvironment } from "./env.js";
 import { isFixtureFirstFrame, isFixtureTapped } from "./frames.js";
 import { sampleDiagnostic } from "../../bench/schema/diagnostics.mjs";
-import { ios, pickIosTarget, simbenchDevicePrefix, type IosTarget } from "./ios.js";
+import { captureIosFrame, ios, pickIosTarget, simbenchDevicePrefix, type IosTarget } from "./ios.js";
 import { BOOT_FRAME_TIMEOUT_MS, errorText, FRAME_TIMEOUT_MS, median, now, packageRoot, since, sleep } from "./util.js";
 
 export const SIMBENCH_SCHEMA = "simbench/v1";
@@ -123,8 +123,7 @@ export function buildFixture(platform: "ios" | "android", sdk?: AndroidSdk): { p
 // ---------------------------------------------------------------- iOS
 
 function pollIosFixtureFrame(udid: string): Promise<Buffer> {
-  // A blocked simctl process should leave time for another capture within the existing first-frame budget.
-  return pollFrame(remaining => ios.screenshot(udid, Math.min(FRAME_TIMEOUT_MS / 2, remaining)), isFixtureFirstFrame);
+  return pollFrame(remaining => captureIosFrame(udid, remaining), isFixtureFirstFrame);
 }
 
 async function iosColdSample(target: IosTarget, app: string, index: number, label: string): Promise<Sample> {

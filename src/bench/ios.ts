@@ -1,7 +1,8 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BOOT_TIMEOUT_MS, compareVersions, sh, trySh } from "./util.js";
+import { setTimeout as delay } from "node:timers/promises";
+import { BOOT_TIMEOUT_MS, FRAME_TIMEOUT_MS, compareVersions, sh, trySh } from "./util.js";
 
 // iOS Simulator operations through `xcrun simctl`. No other tools needed, so this runs on any Mac
 // with Xcode. Input (taps) is not available through simctl; see SimBench notes.
@@ -59,11 +60,11 @@ export const ios = {
   launch: (udid: string, bundleId: string) => sh("xcrun", ["simctl", "launch", udid, bundleId]),
   terminate: (udid: string, bundleId: string) => trySh("xcrun", ["simctl", "terminate", udid, bundleId]),
   uninstall: (udid: string, bundleId: string) => trySh("xcrun", ["simctl", "uninstall", udid, bundleId]),
-  async screenshot(udid: string, timeout = 60_000): Promise<Buffer> {
+  async screenshot(udid: string, timeout = 60_000, signal?: AbortSignal): Promise<Buffer> {
     const dir = mkdtempSync(join(tmpdir(), "odr-shot-"));
     const file = join(dir, "s.png");
     try {
-      await sh("xcrun", ["simctl", "io", udid, "screenshot", "--type=png", file], { timeout });
+      await sh("xcrun", ["simctl", "io", udid, "screenshot", "--type=png", file], { timeout, signal });
       return readFileSync(file);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -80,6 +81,31 @@ export const ios = {
     return devices.length;
   },
 };
+
+/** A slow framebuffer read can still finish while a single fallback checks for a stalled transport. */
+export async function captureIosFrame(udid: string, remainingMs: number): Promise<Buffer> {
+  const halfway = FRAME_TIMEOUT_MS / 2;
+  if (remainingMs <= halfway) return ios.screenshot(udid, remainingMs);
+  const deadline = performance.now() + remainingMs;
+  const controller = new AbortController();
+  const first = ios.screenshot(udid, remainingMs, controller.signal);
+  const reads = [first];
+  try {
+    const result = await Promise.race([first, delay(halfway, undefined, { signal: controller.signal })]);
+    if (result) return result;
+    const remaining = Math.ceil(deadline - performance.now());
+    if (remaining <= 0) return await first;
+    reads.push(ios.screenshot(udid, remaining, controller.signal));
+    try {
+      return await Promise.any(reads);
+    } catch (error) {
+      throw error instanceof AggregateError ? error.errors.at(-1) : error;
+    }
+  } finally {
+    controller.abort();
+    await Promise.allSettled(reads);
+  }
+}
 
 /** Reads the bundle id from an .app's Info.plist (binary or XML) with plutil. */
 export async function bundleIdOf(app: string): Promise<string> {

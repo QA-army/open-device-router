@@ -5,7 +5,7 @@ import { VERSION } from "../version.js";
 import { android, ensureSimbenchAvd, findSdk, listAvds, packageOf, startEmulator, waitForBoot, type AndroidSdk, type RunningEmulator } from "./android.js";
 import { benchHarness } from "./env.js";
 import { frameChanged, isAppFrame } from "./frames.js";
-import { bundleIdOf, ios, pickIosTarget } from "./ios.js";
+import { bundleIdOf, captureIosFrame, ios, pickIosTarget } from "./ios.js";
 import { pollFrame } from "./simbench.js";
 import { BOOT_FRAME_TIMEOUT_MS, errorText, SHOT_BOOT_TIMEOUT_MS, FRAME_TIMEOUT_MS, now, since, sleep } from "./util.js";
 
@@ -118,8 +118,7 @@ export async function runShot(opts: ShotOptions): Promise<ShotResult> {
     try {
       udid = await ios.create("odr-shot", t);
       await ios.bootWait(udid, SHOT_BOOT_TIMEOUT_MS);
-      // Leave time to retry a stalled simctl capture before the frame deadline.
-      const capture = (remainingMs: number) => ios.screenshot(udid!, Math.min(FRAME_TIMEOUT_MS / 2, remainingMs));
+      const capture = (remainingMs: number) => captureIosFrame(udid!, Math.min(FRAME_TIMEOUT_MS, remainingMs));
       const home = await pollFrame(capture, (png) => frameProblem(png) === undefined, BOOT_FRAME_TIMEOUT_MS);
       res.timings_ms.boot = since(t0);
       let s = now();
