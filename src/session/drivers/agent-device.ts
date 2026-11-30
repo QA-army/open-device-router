@@ -198,7 +198,7 @@ class AgentDeviceDriver implements Driver {
   }
 
   async launch(appId: string): Promise<void> {
-    await this.#client.apps.open({ ...this.#ov, platform: this.#platform, app: appId, relaunch: true, timeoutMs: 600_000 });
+    await this.#client.apps.open({ ...this.#ov, platform: this.#platform, app: appId, relaunch: !this.#attachable, timeoutMs: 600_000 });
   }
 
   async screenshot(): Promise<Screenshot> {
