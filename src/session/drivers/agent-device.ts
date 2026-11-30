@@ -171,10 +171,20 @@ class AgentDeviceDriver implements Driver {
   async #confirmBootedIosDevice(udid: string): Promise<any | undefined> {
     const owner = this.#localOwner;
     if (!owner) return undefined;
-    const signal = AbortSignal.timeout(20_000);
+    const signal = AbortSignal.timeout(60_000);
+    // agent-device 0.21.42 can report an earlier boot for five seconds in this process.
+    const retryAfter = performance.now() + 5_250;
+    let retried = false;
     while (!signal.aborted && ownsLocalDevice(owner.key, owner.reservation)) {
       const device = (await this.#devices(signal)).find(item => item.id === udid && item.kind === "simulator" && item.booted === true);
       if (device && !signal.aborted && ownsLocalDevice(owner.key, owner.reservation)) return device;
+      if (!retried && performance.now() >= retryAfter &&
+          await iosSimulatorState(udid, signal).catch(() => undefined) === "Shutdown" &&
+          !signal.aborted && ownsLocalDevice(owner.key, owner.reservation)) {
+        retried = true;
+        const boot = await this.#client.devices.boot({ ...this.#ov, platform: "ios", udid, timeoutMs: 40_000, signal }).catch(() => undefined);
+        if (boot?.id !== udid) return undefined;
+      }
       await delay(250, undefined, { signal }).catch(() => undefined);
     }
     return undefined;
@@ -312,13 +322,19 @@ function unresolvedBootClosure(): ClosureResult {
   return { status: "unverified", method: "driver", detail: "local boot did not return a device ID; check the local device inventory" };
 }
 
+async function iosSimulatorState(id: string, signal?: AbortSignal): Promise<string | undefined> {
+  const set = process.env.AGENT_DEVICE_IOS_SIMULATOR_DEVICE_SET?.trim();
+  const { stdout } = await run("xcrun", ["simctl", ...(set ? ["--set", set] : []), "list", "devices", "-j"],
+    signal ? { signal, timeout: 2000 } : {});
+  const devices = Object.values(JSON.parse(stdout).devices as Record<string, { udid: string; state: string }[]>).flat();
+  return devices.find(device => device.udid === id)?.state;
+}
+
 async function deviceIsOff(platform: "ios" | "android", id: string, expectedModel?: string): Promise<boolean | undefined> {
   try {
     if (platform === "ios") {
-      const { stdout } = await run("xcrun", ["simctl", "list", "devices", "-j"]);
-      const all = Object.values(JSON.parse(stdout).devices as Record<string, { udid: string; state: string }[]>).flat();
-      const d = all.find((x) => x.udid === id);
-      return d ? expectedModel ? d.state === "Shutdown" : d.state !== "Booted" : true;
+      const state = await iosSimulatorState(id);
+      return state === undefined || (expectedModel ? state === "Shutdown" : state !== "Booted");
     }
     const { stdout } = await run("adb", ["devices"]);
     if (expectedModel) {
