@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -17,6 +18,7 @@ const MAX_USAGE_PAGES = 100;
 // Docs: https://docs.appetize.io/ai-agents/sessions, https://docs.appetize.io/rest-api/sessions
 
 interface SessionRow {
+  identityHash?: string;
   targetId?: string;
   startTime?: string | null;
   sessionRequestedTime?: string | null;
@@ -47,25 +49,75 @@ async function api<T>(env: NodeJS.ProcessEnv, path: string, init: RequestInit = 
   const res = await fetch(`${API}${path}`, {
     ...init,
     headers: { "X-API-KEY": token(env), ...(init.headers ?? {}) },
-    signal: AbortSignal.timeout(120_000),
+    signal: init.signal ?? AbortSignal.timeout(120_000),
   });
   if (!res.ok) throw new Error(`Appetize ${init.method ?? "GET"} ${path.split("?")[0]} returned ${res.status}`);
   return (await res.json()) as T;
 }
 
-/** Sessions for a target that started in [from, now]. Pages are 1-based. */
-export async function sessionsSince(env: NodeJS.ProcessEnv, from: Date, targetId?: string): Promise<SessionRow[]> {
+/** Appetize reports a fresh import's sessions or one identified session on a shared import. */
+interface HistoryOwner {
+  target?: string;
+  uploaded: boolean;
+  sessionHash?: string;
+}
+
+function sessionHash(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 && value.length <= 512
+    ? createHash("sha256").update(value).digest("hex") : undefined;
+}
+
+function hasHistoryOwner(owner: HistoryOwner): boolean {
+  return Boolean(owner.target && (owner.uploaded || /^[a-f0-9]{64}$/.test(owner.sessionHash ?? "")));
+}
+
+async function sessionsSince(env: NodeJS.ProcessEnv, from: Date, owner: HistoryOwner, deadline: number): Promise<SessionRow[]> {
+  if (!owner.target || !hasHistoryOwner(owner) || !Number.isFinite(from.getTime())) throw new Error("Missing Appetize session ownership");
+  const earliest = from.getTime() - 60_000;
   const day = (d: Date) => d.toISOString().slice(0, 10);
+  const query = new URLSearchParams({ startDate: day(new Date(earliest)), endDate: day(new Date()), targetId: owner.target, limit: "100" });
   const rows: SessionRow[] = [];
-  for (let page = 1; page <= 5; page++) {
-    const q = new URLSearchParams({ startDate: day(from), endDate: day(new Date()), limit: "100", page: String(page) });
-    if (targetId) q.set("targetId", targetId);
-    const r = await api<{ results: SessionRow[]; nextPage: number | null }>(env, `/v2/sessions?${q}`);
-    rows.push(...r.results);
-    if (!r.nextPage) break;
+  const pages = new Set<number>();
+  const identities = new Set<string>();
+  let expected: number | undefined;
+  let received = 0;
+  let page = 1;
+  while (pages.size < 20 && !pages.has(page) && Date.now() < deadline) {
+    pages.add(page);
+    query.set("page", String(page));
+    const result = await api<{ results: (SessionRow & { sessionToken?: unknown })[]; total: number; nextPage: number | null }>(
+      env, `/v2/sessions?${query}`, { redirect: "error", signal: AbortSignal.timeout(Math.max(1, Math.min(10_000, deadline - Date.now()))) },
+    );
+    if (!Array.isArray(result?.results) || result.results.length > 100 || !Number.isSafeInteger(result.total)
+      || result.total < 0 || result.total > 2000 || (expected !== undefined && result.total !== expected)) break;
+    expected = result.total;
+    received += result.results.length;
+    if (received > expected) break;
+    for (const row of result.results) {
+      if (typeof row?.targetId !== "string") throw new Error("Invalid Appetize session target");
+      if (row.targetId !== owner.target) continue;
+      const hash = sessionHash(row.sessionToken);
+      if (!hash || identities.has(hash)) throw new Error("Missing or duplicate Appetize session identity");
+      identities.add(hash);
+      if (!owner.uploaded && hash !== owner.sessionHash) continue;
+      const requested = Date.parse(row.sessionRequestedTime ?? "");
+      if (!Number.isFinite(requested) || requested < earliest || requested > Date.now()) throw new Error("Invalid Appetize session time");
+      // Keep only typed evidence fields. The bearer token and other private provider fields never leave this page.
+      rows.push({ identityHash: hash, startTime: row.startTime, endTime: row.endTime, closeTime: row.closeTime, device: row.device,
+        platform: row.platform, osVersion: row.osVersion, sessionRequestedTime: row.sessionRequestedTime,
+        sessionLengthSeconds: row.sessionLengthSeconds });
+    }
+    if (result.nextPage === null && received === expected) return rows;
+    if (!Number.isSafeInteger(result.nextPage) || Number(result.nextPage) <= 0) break;
+    page = Number(result.nextPage);
   }
-  const t = from.getTime() - 60_000;
-  return rows.filter((r) => Date.parse(r.sessionRequestedTime ?? r.startTime ?? "") >= t);
+  throw new Error("Appetize session history is incomplete");
+}
+
+function closed(row: SessionRow): boolean {
+  const ended = Date.parse(row.endTime ?? ""), closedAt = Date.parse(row.closeTime ?? "");
+  return Number.isFinite(ended) && Number.isFinite(closedAt) && ended >= Date.parse(row.sessionRequestedTime ?? "")
+    && ended <= closedAt && closedAt <= Date.now() && (row.startTime == null || Date.parse(row.startTime) <= ended);
 }
 
 /** Model slug Appetize expects, e.g. "iPhone 16 Pro" -> "iphone16pro". */
@@ -141,6 +193,7 @@ class AppetizeDriver implements Driver {
   #sid = "";
   #target?: string;
   #uploaded = false;
+  #sessionHash?: string;
   #startedAt = new Date();
   #platform: "ios" | "android" = "ios";
   #handle: Record<string, unknown> = {};
@@ -198,25 +251,34 @@ class AppetizeDriver implements Driver {
     this.#startedAt = new Date();
     const device = ctx.profile.provider_device ?? deviceSlug(ctx.profile.model !== "*" ? ctx.profile.model : (ctx.request.model ?? (this.#platform === "ios" ? "iphone16pro" : "pixel9pro")));
     const os = ctx.profile.os !== "*" ? ctx.profile.os : ctx.request.os && /^[\d.]+$/.test(ctx.request.os) ? ctx.request.os : undefined;
-    ctx.onLocator({
+    const locator: Locator = {
       driver: "appetize-cli",
       cli_home: this.#home,
       session_id: this.#sid,
       started_at: this.#startedAt.toISOString(),
       ...(this.#target ? { build_id: this.#target } : {}),
       ...(this.#uploaded ? { uploaded_by_odr: true } : {}),
-    });
+    };
+    ctx.onLocator(locator);
     const args = ["session", "start", device, ...(this.#target ? ["--target", this.#target] : []), ...(os ? ["--device-os-version", os] : []), "--session-id", this.#sid, "--json"];
     let started: { record: Record<string, unknown>; phases: Map<string, number> };
+    let retried = false;
     try {
       started = await this.#start(args);
     } catch (error) {
       // The CLI's daemon handshake has a fixed short timeout; one forced retry with a clean daemon.
       if (!/time(d)? ?out|handshake|ECONNREFUSED|socket/i.test((error as Error).message)) throw error;
       await killOwned(this.#home);
+      retried = true;
       started = await this.#start([...args, "--force"]);
     }
-    this.#handle = { ...started.record };
+    // The CLI sessionId names a local daemon. Only a provider-issued identity can identify a lease on a shared target.
+    if (!retried && started.record.sessionId === this.#sid) {
+      this.#sessionHash = sessionHash(started.record.sessionToken);
+      if (this.#sessionHash) ctx.onLocator({ ...locator, provider_session_hash: this.#sessionHash });
+    }
+    const { sessionToken: _privateToken, ...handle } = started.record;
+    this.#handle = handle;
     const p = started.phases;
     const at = (k: string) => p.get(k);
     const phases: Allocated["phases"] = {};
@@ -229,6 +291,10 @@ class AppetizeDriver implements Driver {
 
     // Confirm the device from Appetize's own session history: a requested model is not always the one granted.
     const row = await this.#findRow(20_000);
+    if (!this.#sessionHash && row?.identityHash) {
+      this.#sessionHash = row.identityHash;
+      ctx.onLocator({ ...locator, provider_session_hash: row.identityHash });
+    }
     const shot = await this.screenshot().catch(() => undefined);
     return {
       device: {
@@ -262,7 +328,11 @@ class AppetizeDriver implements Driver {
       });
       child.on("close", (code) => {
         clearTimeout(timer);
-        if (code !== 0) return reject(new Error(`appetize session start failed: ${err.trim().split("\n").pop() ?? code}`));
+        if (code !== 0) {
+          // Keep the retry signal, without putting provider diagnostics or credentials into a Run receipt.
+          const reason = /time(d)? ?out|handshake|ECONNREFUSED|socket/i.test(err) ? "handshake failed" : "CLI exited";
+          return reject(new Error(`appetize session start failed: ${reason}`));
+        }
         try {
           const json = out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1);
           resolve({ record: JSON.parse(json) as Record<string, unknown>, phases });
@@ -273,13 +343,19 @@ class AppetizeDriver implements Driver {
     });
   }
 
+  #historyOwner(): HistoryOwner {
+    return { target: this.#target, uploaded: this.#uploaded, sessionHash: this.#sessionHash };
+  }
+
   async #findRow(waitMs: number): Promise<SessionRow | undefined> {
+    const owner = this.#historyOwner();
+    if (!hasHistoryOwner(owner)) return undefined;
     const until = Date.now() + waitMs;
     for (;;) {
       try {
-        const rows = await sessionsSince(this.#env, this.#startedAt, this.#target);
-        const row = rows.sort((a, b) => Date.parse(b.startTime ?? "") - Date.parse(a.startTime ?? ""))[0];
-        if (row) return (this.#row = row);
+        const rows = await sessionsSince(this.#env, this.#startedAt, owner, until);
+        const active = rows.filter((r) => r.endTime == null && r.closeTime == null && Date.parse(r.startTime ?? "") <= Date.now());
+        if (active.length === 1 && (!owner.sessionHash || active[0]?.identityHash === owner.sessionHash)) return active[0];
       } catch {
         /* history can lag */
       }
@@ -353,7 +429,7 @@ class AppetizeDriver implements Driver {
 
   async verifyClosed(): Promise<ClosureResult> {
     if (!this.#home) return { status: "verified", method: "none", detail: "no session was started" };
-    return closedAtProvider(this.#env, this.#startedAt, this.#target, this.#daemonsLeft, (r) => (this.#row = r));
+    return closedAtProvider(this.#env, this.#startedAt, this.#historyOwner(), this.#daemonsLeft, (r) => (this.#row = r));
   }
 
   async providerMinutes(): Promise<number | undefined> {
@@ -369,22 +445,23 @@ class AppetizeDriver implements Driver {
 async function closedAtProvider(
   env: NodeJS.ProcessEnv,
   from: Date,
-  target: string | undefined,
+  owner: HistoryOwner,
   daemonsLeft: number,
   keep: (r: SessionRow) => void = () => {},
 ): Promise<ClosureResult> {
   if (daemonsLeft > 0) return { status: "unverified", method: "driver", detail: `${daemonsLeft} CLI daemon(s) still running` };
+  if (!hasHistoryOwner(owner)) return { status: "unverified", method: "provider_api", detail: "No attempt-owned target or provider session identity" };
   const until = Date.now() + 60_000;
   for (;;) {
     try {
-      const rows = await sessionsSince(env, from, target);
-      if (rows.length && rows.every((r) => r.closeTime || r.endTime)) {
-        keep(rows[0]!);
+      const rows = await sessionsSince(env, from, owner, until);
+      if (rows.length && (!owner.sessionHash || rows.some((r) => r.identityHash === owner.sessionHash)) && rows.every(closed)) {
+        if (rows.length === 1) keep(rows[0]!);
         return { status: "verified", method: "provider_api", detail: `${rows.length} session(s) closed per /v2/sessions` };
       }
       if (!rows.length && Date.now() > until) return { status: "unverified", method: "provider_api", detail: "no session record found" };
-    } catch (error) {
-      if (Date.now() > until) return { status: "unverified", method: "provider_api", detail: (error as Error).message };
+    } catch {
+      if (Date.now() >= until) return { status: "unverified", method: "provider_api", detail: "Complete provider history was unavailable" };
     }
     if (Date.now() > until) return { status: "unverified", method: "provider_api", detail: "session still open per /v2/sessions" };
     await new Promise((r) => setTimeout(r, 5_000));
@@ -404,7 +481,10 @@ async function sweep(locator: Locator, env: NodeJS.ProcessEnv): Promise<ClosureR
     await fetch(`${API}/v1/apps/${target}`, { method: "DELETE", headers: { "X-API-KEY": token(env) } }).catch(() => undefined);
   }
   if (!locator.started_at) return { status: "verified", method: "none", detail: "no session was started" };
-  return closedAtProvider(env, new Date(String(locator.started_at)), target, left);
+  return closedAtProvider(env, new Date(String(locator.started_at)), {
+    target, uploaded: locator.uploaded_by_odr === true,
+    sessionHash: typeof locator.provider_session_hash === "string" ? locator.provider_session_hash : undefined,
+  }, left);
 }
 
 /** Minutes Appetize reports for a month, summed over builds. GET /v1/usageSummary. */
