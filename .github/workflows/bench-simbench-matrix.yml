@@ -19,6 +19,10 @@ on:
         description: Parallel levels on macOS, comma list (empty to skip)
         default: "1,2,4"
         required: false
+      frame_transport_probe:
+        description: Compare simulator and XCTest frame transport outside the stock trial
+        type: boolean
+        default: false
       runtime_cache_probe:
         description: Measure one cold Intel boot after a separately timed Apple runtime cache check
         type: boolean
@@ -55,7 +59,37 @@ env:
   PRICING_URL: https://docs.github.com/en/billing/reference/actions-runner-pricing
 
 jobs:
+  frame-transport:
+    if: inputs.frame_transport_probe && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/joint-launch-odr-frame-transport'
+    name: Supplemental ARM frame transport
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm ci --prefix .github/scripts/simbench-diagnostics/transport --ignore-scripts --no-audit --no-fund
+      - name: Compare both transports on the same app process
+        run: |
+          rt=com.apple.CoreSimulator.SimRuntime.iOS-26-5
+          developer_dir=$(python3 bench/select-simulator-xcode.py "$rt")
+          export DEVELOPER_DIR="$developer_dir"
+          node .github/scripts/simbench-diagnostics/transport/compare.mjs "$rt" "iPhone 17" "$RUNNER_TEMP/frame-transport-report"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: supplemental-frame-transport
+          path: ${{ runner.temp }}/frame-transport-report
+          if-no-files-found: error
+          retention-days: 7
+
   ios:
+    if: ${{ !inputs.frame_transport_probe }}
     name: ${{ inputs.runtime_cache_probe && 'Runtime cache measurement on Intel' || format('ios ({0}, {1})', matrix.runner, matrix.slot) }}
     strategy:
       fail-fast: false
@@ -176,7 +210,7 @@ jobs:
 
   android:
     name: ${{ inputs.runtime_cache_probe && 'Runtime cache experiment excludes Android' || 'android' }}
-    if: ${{ !inputs.runtime_cache_probe }}
+    if: ${{ !inputs.runtime_cache_probe && !inputs.frame_transport_probe }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -232,7 +266,7 @@ jobs:
   publish:
     name: ${{ inputs.runtime_cache_probe && 'Runtime cache experiment excludes publication' || 'publish' }}
     needs: [ios, android]
-    if: always() && !inputs.runtime_cache_probe && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event.inputs.publish == 'true')
+    if: always() && !inputs.runtime_cache_probe && !inputs.frame_transport_probe && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event.inputs.publish == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

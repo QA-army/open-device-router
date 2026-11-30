@@ -1,0 +1,7 @@
+{
+  "name": "simbench-frame-transport-probe",
+  "private": true,
+  "dependencies": {
+    "agent-device": "0.21.42"
+  }
+}
