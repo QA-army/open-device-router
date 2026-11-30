@@ -77,6 +77,7 @@
         "tap_to_change_ms": {
           "$ref": "#/definitions/msOrNull"
         },
+        "teardown_verified": { "type": "boolean" },
         "teardown_step_ms": {
           "$ref": "#/definitions/ms"
         },
@@ -95,6 +96,10 @@
             "elapsed_ms": { "type": "integer", "minimum": 300000 }
           }
         }
+      },
+      "not": {
+        "required": ["teardown_verified", "ok"],
+        "properties": { "teardown_verified": { "const": false }, "ok": { "const": true } }
       },
       "if": { "properties": { "measurement": true }, "required": ["measurement"] },
       "then": {

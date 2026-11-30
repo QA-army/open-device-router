@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { hasUnverifiedTeardown } from "../../bench/schema/diagnostics.mjs";
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -50,6 +51,7 @@ if (process.argv[2] === "--inventory") {
   assert.equal(result.harness.run_url, `https://github.com/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`);
   assert.equal(result.tier, "ci-verified");
   const requested = process.env.PARALLEL ? [...new Set(process.env.PARALLEL.split(",").map(Number))].sort((a, b) => a - b) : [];
+  assert(!hasUnverifiedTeardown(result), "Trial could not verify removal of an owned simulator");
   const missingMode = ["cold", "warm"].some(mode => result.summary[mode].n > 0 && result.summary[mode].ok === 0);
   const missingSingle = requested[0] === 1 && result.parallel?.levels[0]?.ok === 0;
   const needsHostedProof = collect && process.env.GITHUB_ACTIONS === "true" && process.env.GITHUB_EVENT_NAME === "pull_request"

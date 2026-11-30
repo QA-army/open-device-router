@@ -8,7 +8,7 @@ import { android, ensureSimbenchAvd, findSdk, listAvds, startEmulator, waitForBo
 import { benchEnvironment, benchHarness, type BenchEnvironment } from "./env.js";
 import { isFixtureFirstFrame, isFixtureTapped } from "./frames.js";
 import { sampleDiagnostic } from "../../bench/schema/diagnostics.mjs";
-import { captureIosFrame, ios, IosBootTimeout, readScreenshot, pickIosTarget, simbenchDevicePrefix, type CapturedFrame, type IosTarget } from "./ios.js";
+import { captureIosFrame, ios, IOS_CLEANUP_UNVERIFIED, IosBootTimeout, readScreenshot, pickIosTarget, simbenchDevicePrefix, type CapturedFrame, type IosTarget } from "./ios.js";
 import { BOOT_FRAME_TIMEOUT_MS, BOOT_TIMEOUT_MS, errorText, FRAME_TIMEOUT_MS, median, now, packageRoot, since, sleep } from "./util.js";
 
 export const SIMBENCH_SCHEMA = "simbench/v1";
@@ -33,6 +33,7 @@ export interface Sample {
   /** From the tap command to a captured frame showing the tap's effect. null when input was not measured. */
   tap_to_change_ms?: number | null;
   teardown_step_ms?: number;
+  teardown_verified?: boolean;
   error?: string;
   measurement?: { status: "timeout"; phase: "boot"; limit_ms: number; elapsed_ms: number };
 }
@@ -153,6 +154,17 @@ function iosFailure(error: unknown, fallback: string): { error: string; measurem
   return { error: fallback };
 }
 
+async function retireIosSamples(udid: string, samples: Sample[]): Promise<void> {
+  const verified = await ios.teardown(udid);
+  for (const sample of samples) {
+    sample.teardown_verified = verified;
+    if (!verified) {
+      sample.ok = false;
+      sample.error ??= IOS_CLEANUP_UNVERIFIED;
+    }
+  }
+}
+
 async function iosColdSample(target: IosTarget, app: string, index: number, label: string): Promise<Sample> {
   const s: Sample = { kind: "cold", index, ok: false, tap_to_change_ms: null };
   let udid: string | undefined;
@@ -180,7 +192,7 @@ async function iosColdSample(target: IosTarget, app: string, index: number, labe
   } finally {
     if (udid) {
       const t = now();
-      await ios.teardown(udid);
+      await retireIosSamples(udid, [s]);
       s.teardown_step_ms = since(t);
     }
   }
@@ -190,9 +202,10 @@ async function iosColdSample(target: IosTarget, app: string, index: number, labe
 async function iosWarmSamples(target: IosTarget, app: string, count: number, log: (l: string) => void): Promise<Sample[]> {
   if (count === 0) return [];
   const prefix = simbenchDevicePrefix(process.env.ODR_SIMBENCH_OWNER);
-  const udid = await ios.create(`${prefix}warm`, target);
+  let udid: string | undefined;
   const out: Sample[] = [];
   try {
+    udid = await ios.create(`${prefix}warm`, target);
     await ios.bootWait(udid);
     await pollIosHomeFrame(udid);
     for (let i = 0; i < count; i += 1) {
@@ -217,8 +230,13 @@ async function iosWarmSamples(target: IosTarget, app: string, count: number, log
       log(`  warm ${i + 1}/${count}: ${s.ok ? `${fmt(s.run_to_first_frame_ms)} to first frame` : `failed: ${s.error}`}`);
       out.push(s);
     }
+  } catch (error) {
+    const diagnostic = sampleDiagnostic(error);
+    const failure = iosFailure(error, diagnostic === "Device measurement failed" ? "Warm device setup failed" : diagnostic);
+    log(failure.error);
+    while (out.length < count) out.push({ kind: "warm", index: out.length, ok: false, tap_to_change_ms: null, ...failure });
   } finally {
-    await ios.teardown(udid);
+    if (udid) await retireIosSamples(udid, out);
   }
   return out;
 }
@@ -392,17 +410,7 @@ export async function runSimbench(opts: SimbenchOptions): Promise<SimbenchResult
       log(`  cold ${i + 1}/${opts.cold}: ${s.ok ? `boot ${fmt(s.boot_ms)}, first frame ${fmt(s.run_to_first_frame_ms)}` : `failed: ${s.error}`}`);
       samples.push(s);
     }
-    try {
-      samples.push(...(await iosWarmSamples(t, fixture.path, opts.warm, log)));
-    } catch (error) {
-      // A failed warm-device setup still owes the caller its cold measurements.
-      const diagnostic = sampleDiagnostic(error);
-      const failure = iosFailure(error, diagnostic === "Device measurement failed" ? "Warm device setup failed" : diagnostic);
-      log(failure.error);
-      for (let index = 0; index < opts.warm; index += 1) {
-        samples.push({ kind: "warm", index, ok: false, tap_to_change_ms: null, ...failure });
-      }
-    }
+    samples.push(...(await iosWarmSamples(t, fixture.path, opts.warm, log)));
     if (opts.parallel?.length) parallel = await iosParallel(t, fixture.path, opts.parallel, log);
   } else {
     const sdk = findSdk();

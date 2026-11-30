@@ -78,6 +78,34 @@ export function simbenchDevicePrefix(owner: string | undefined): string {
   return `odr-simbench-${owner}-`;
 }
 
+export const IOS_CLEANUP_UNVERIFIED = "Simulator cleanup unverified";
+
+async function deleteOwnedDevice(udid: string): Promise<boolean> {
+  // simctl also accepts bulk selectors. A benchmark owns only the UUID returned by create.
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(udid)) return false;
+  const deadline = performance.now() + 240_000;
+  const command = (args: string[], maximum: number) => {
+    const remaining = Math.ceil(deadline - performance.now());
+    if (remaining <= 0) return undefined;
+    return trySh("xcrun", ["simctl", ...args], { timeout: Math.min(maximum, remaining) });
+  };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await command(["shutdown", udid], 120_000);
+    await command(["delete", udid], 120_000);
+    // An exit code alone does not prove removal. Retry only after seeing this exact device again.
+    const inventory = await command(["list", "devices", "-j"], 30_000);
+    if (!inventory) return false;
+    try {
+      const groups = Object.values(JSON.parse(inventory).devices) as Array<Array<{ udid: string }>>;
+      if (!groups.length || !groups.every(group => Array.isArray(group) && group.every(d => typeof d?.udid === "string"))) return false;
+      if (!groups.some(group => group.some(d => d.udid.toLowerCase() === udid.toLowerCase()))) return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 export const ios = {
   create: (name: string, t: IosTarget) => sh("xcrun", ["simctl", "create", name, t.type.identifier, t.runtime.identifier]),
   /** Boots if needed and returns once the system reports boot complete. */
@@ -88,10 +116,7 @@ export const ios = {
   uninstall: (udid: string, bundleId: string) => trySh("xcrun", ["simctl", "uninstall", udid, bundleId]),
   screenshot: async (udid: string, timeout = FRAME_TIMEOUT_MS, signal?: AbortSignal) =>
     (await readScreenshot(udid, timeout, signal)).png,
-  async teardown(udid: string): Promise<void> {
-    await trySh("xcrun", ["simctl", "shutdown", udid], { timeout: 120_000 });
-    await trySh("xcrun", ["simctl", "delete", udid], { timeout: 120_000 });
-  },
+  teardown: deleteOwnedDevice,
   async bootedCount(): Promise<number> {
     const out = await trySh("xcrun", ["simctl", "list", "devices", "booted", "-j"]);
     if (!out) return 0;

@@ -4,7 +4,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { renderCard } from "../bench/card.js";
 import { fmt, runSimbench, SIMBENCH_SCHEMA, type SimbenchResult } from "../bench/simbench.js";
-import { cleanSampleDiagnostics } from "../../bench/schema/diagnostics.mjs";
+import { cleanSampleDiagnostics, hasUnverifiedTeardown } from "../../bench/schema/diagnostics.mjs";
 import { validateSimbench } from "../bench/validate.js";
 
 export const BENCH_HELP = `odr bench - SimBench: cold and warm simulator/emulator sessions on this machine
@@ -181,7 +181,7 @@ export async function cmdBench(args: string[]): Promise<void> {
   }
   if (values.submit) submit(`${base}.json`, result);
   const { cold, warm } = result.summary;
-  if (cold.ok + warm.ok === 0 || (cold.n > 0 && cold.ok === 0) || (warm.n > 0 && warm.ok === 0)) {
+  if (hasUnverifiedTeardown(result) || cold.ok + warm.ok === 0 || (cold.n > 0 && cold.ok === 0) || (warm.n > 0 && warm.ok === 0)) {
     process.exitCode = 1;
   }
 }

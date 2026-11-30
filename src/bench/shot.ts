@@ -5,7 +5,7 @@ import { VERSION } from "../version.js";
 import { android, ensureSimbenchAvd, findSdk, listAvds, packageOf, startEmulator, waitForBoot, type AndroidSdk, type RunningEmulator } from "./android.js";
 import { benchHarness } from "./env.js";
 import { frameChanged, isAppFrame } from "./frames.js";
-import { bundleIdOf, ios, pickIosTarget } from "./ios.js";
+import { bundleIdOf, ios, IOS_CLEANUP_UNVERIFIED, pickIosTarget } from "./ios.js";
 import { pollFrame, pollIosFrame } from "./simbench.js";
 import { BOOT_FRAME_TIMEOUT_MS, errorText, SHOT_BOOT_TIMEOUT_MS, FRAME_TIMEOUT_MS, now, since, sleep } from "./util.js";
 
@@ -138,7 +138,10 @@ export async function runShot(opts: ShotOptions): Promise<ShotResult> {
     } catch (e) {
       res.error = errorText(e);
     } finally {
-      if (udid) await ios.teardown(udid);
+      if (udid && !await ios.teardown(udid)) {
+        res.ok = false;
+        res.error = res.error ? res.error + ". " + IOS_CLEANUP_UNVERIFIED : IOS_CLEANUP_UNVERIFIED;
+      }
     }
   } else {
     const sdk: AndroidSdk = findSdk();

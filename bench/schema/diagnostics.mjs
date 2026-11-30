@@ -9,6 +9,7 @@ const operations = [
 
 export function sampleDiagnostic(error) {
   const message = error instanceof Error ? error.message : String(error);
+  if (message === "Simulator cleanup unverified") return message;
   const frame = /^(?:frame did not appear|First frame unavailable) within (\d{1,4}) s\b/i.exec(message);
   if (frame) return `First frame unavailable within ${frame[1]} s`;
   if (/^warm device setup failed/i.test(message)) return "Warm device setup failed";
@@ -28,4 +29,9 @@ export function cleanSampleDiagnostics(result) {
     if (sample && typeof sample.error === "string") sample.error = sampleDiagnostic(sample.error);
   }
   return clean;
+}
+
+export function hasUnverifiedTeardown(result) {
+  const unverified = sample => sample.teardown_verified === false;
+  return result.samples.some(unverified) || (result.parallel?.levels.some(level => level.devices.some(unverified)) ?? false);
 }
