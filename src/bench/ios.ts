@@ -42,6 +42,15 @@ export async function pickIosTarget(want: { runtime?: string; deviceType?: strin
   return { runtime: { identifier: runtime.identifier, version: runtime.version, buildversion: runtime.buildversion, name: runtime.name }, type: { identifier: type.identifier, name: type.name } };
 }
 
+/** Hosted trials allocate under a per-job UUID so cancellation can recover only that trial's devices. */
+export function simbenchDevicePrefix(owner: string | undefined): string {
+  if (owner === undefined) return "odr-simbench-";
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(owner)) {
+    throw new Error("Invalid SimBench job owner");
+  }
+  return `odr-simbench-${owner}-`;
+}
+
 export const ios = {
   create: (name: string, t: IosTarget) => sh("xcrun", ["simctl", "create", name, t.type.identifier, t.runtime.identifier]),
   /** Boots if needed and returns once the system reports boot complete. */

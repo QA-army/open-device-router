@@ -3,12 +3,32 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-if (process.argv[2] === "--inventory") {
-  const inventory = JSON.parse(execFileSync("xcrun", ["simctl", "list", "devices", "-j"], {
+function inventory() {
+  const data = JSON.parse(execFileSync("xcrun", ["simctl", "list", "devices", "-j"], {
     encoding: "utf8", timeout: 30_000, killSignal: "SIGKILL",
   }));
-  const owned = Object.values(inventory.devices).flat().filter(device => device.name.startsWith("odr-simbench-"));
-  assert.equal(owned.length, 0, "Expected zero SimBench devices on this hosted runner");
+  return Object.values(data.devices).flat();
+}
+
+if (process.argv[2] === "--inventory") {
+  assert.equal(inventory().filter(device => device.name.startsWith("odr-simbench-")).length, 0,
+    "Expected zero SimBench devices on this hosted runner");
+} else if (process.argv[2] === "--verify-release") {
+  const { ios, simbenchDevicePrefix } = await import("../../src/bench/ios.ts");
+  assert(process.env.ODR_SIMBENCH_OWNER, "Recovery requires a job owner");
+  const prefix = simbenchDevicePrefix(process.env.ODR_SIMBENCH_OWNER);
+  const isOwned = device => device.name.startsWith(prefix)
+    && /^(?:warm|cold-\d+|p\d+-\d+)$/.test(device.name.slice(prefix.length));
+  const remaining = inventory().filter(isOwned);
+  for (const device of remaining) {
+    assert.match(device.udid, /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i, "Invalid simulator identifier");
+  }
+  await Promise.all(remaining.map(device => ios.teardown(device.udid)));
+  const after = inventory();
+  assert.equal(after.filter(isOwned).length, 0, "SimBench recovery did not release every owned simulator");
+  assert.equal(remaining.length, 0, `Recovered ${remaining.length} simulator(s) left by the trial`);
+  assert.equal(after.filter(device => device.name.startsWith("odr-simbench-")).length, 0,
+    "Other SimBench devices remain on this runner");
 } else {
   const { validateSimbench } = await import("../../src/bench/validate.ts");
   const { median } = await import("../../src/bench/util.ts");

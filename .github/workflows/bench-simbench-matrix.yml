@@ -91,8 +91,11 @@ jobs:
           [[ -n "$list" ]] || { echo "No available iOS runtimes"; exit 1; }
           echo "Runtimes: $list"
           echo "list=$list" >> "$GITHUB_OUTPUT"
-      - name: Confirm clean SimBench inventory
-        run: node .github/scripts/check-simbench-trial.mjs --inventory
+      - name: Confirm clean SimBench inventory and assign this trial an owner
+        id: ownership
+        run: |
+          node .github/scripts/check-simbench-trial.mjs --inventory
+          node -e 'console.log("ODR_SIMBENCH_OWNER=" + require("node:crypto").randomUUID())' >> "$GITHUB_ENV"
       - name: SimBench
         env:
           RUNTIMES: ${{ steps.runtimes.outputs.list }}
@@ -123,8 +126,8 @@ jobs:
           find bench/tmp/out -name '*.png' -exec mv {} bench/tmp/cards/ \;
           exit $status
       - name: Verify task simulators were removed
-        if: always() && steps.runtimes.outcome == 'success'
-        run: node .github/scripts/check-simbench-trial.mjs --inventory
+        if: always() && steps.ownership.outcome == 'success'
+        run: node --import tsx .github/scripts/check-simbench-trial.mjs --verify-release
       - uses: actions/upload-artifact@v7
         if: always()
         with:

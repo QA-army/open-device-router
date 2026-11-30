@@ -7,7 +7,7 @@ import { VERSION } from "../version.js";
 import { android, ensureSimbenchAvd, findSdk, listAvds, startEmulator, waitForBoot, type AndroidSdk, type RunningEmulator } from "./android.js";
 import { benchEnvironment, benchHarness, type BenchEnvironment } from "./env.js";
 import { isFixtureFirstFrame, isFixtureTapped } from "./frames.js";
-import { ios, pickIosTarget, type IosTarget } from "./ios.js";
+import { ios, pickIosTarget, simbenchDevicePrefix, type IosTarget } from "./ios.js";
 import { BOOT_FRAME_TIMEOUT_MS, errorText, FRAME_TIMEOUT_MS, median, now, packageRoot, since, sleep } from "./util.js";
 
 export const SIMBENCH_SCHEMA = "simbench/v1";
@@ -131,7 +131,8 @@ async function iosColdSample(target: IosTarget, app: string, index: number, labe
   let udid: string | undefined;
   const t0 = now();
   try {
-    udid = await ios.create(`odr-simbench-${label}-${index}`, target);
+    const prefix = simbenchDevicePrefix(process.env.ODR_SIMBENCH_OWNER);
+    udid = await ios.create(`${prefix}${label}-${index}`, target);
     s.create_step_ms = since(t0);
     await ios.bootWait(udid);
     s.boot_ms = since(t0);
@@ -161,7 +162,8 @@ async function iosColdSample(target: IosTarget, app: string, index: number, labe
 
 async function iosWarmSamples(target: IosTarget, app: string, count: number, log: (l: string) => void): Promise<Sample[]> {
   if (count === 0) return [];
-  const udid = await ios.create("odr-simbench-warm", target);
+  const prefix = simbenchDevicePrefix(process.env.ODR_SIMBENCH_OWNER);
+  const udid = await ios.create(`${prefix}warm`, target);
   const out: Sample[] = [];
   try {
     await ios.bootWait(udid);
