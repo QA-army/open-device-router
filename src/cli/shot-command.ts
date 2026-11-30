@@ -65,6 +65,8 @@ export async function cmdShot(argv: string[]): Promise<void> {
   else if (r.ok) {
     const s = (ms?: number | null) => (ms == null ? "n/a" : `${(ms / 1000).toFixed(1)} s`);
     process.stdout.write(`first frame ${s(r.timings_ms.launch_to_first_frame)} after launch, ${s(r.timings_ms.run_to_first_frame)} from start\n${outDir}\n`);
+  } else if (Object.values(r.files).some(Boolean)) {
+    process.stdout.write(`Captured screenshots are in ${outDir}.\n${r.error ?? "Screenshot operation incomplete."}\n`);
   } else process.stdout.write(`no frame captured: ${r.error}\n`);
   if (!r.ok) process.exitCode = 1;
 }

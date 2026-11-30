@@ -222,13 +222,18 @@ export function shotMarkdown(r: ShotResult, imageUrl?: (file: string) => string 
     `### First screenshot: ${r.platform === "ios" ? "iOS" : "Android"} (${dev})`,
     "",
   ];
-  if (!r.ok) {
+  const files = Object.values(r.files).filter(Boolean);
+  if (!r.ok && !files.length) {
     lines.push(`No frame captured: ${r.error ?? "unknown error"}`, "");
   } else {
-    const first = r.files.first && imageUrl?.(r.files.first);
+    if (!r.ok) {
+      lines.push(`Captured ${files.map(file => `\`${file}\``).join(", ")}.`, r.error ?? "Screenshot operation incomplete.", "");
+    }
+    const firstFile = r.files.first ?? r.files.first_change;
+    const first = firstFile && imageUrl?.(firstFile);
     const second = r.files.second && imageUrl?.(r.files.second);
     const label = r.second_frame?.kind === "after_tap" ? (r.second_frame.changed ? "After a centre tap" : "After a centre tap (no visible change in 5 s)") : "Settled";
-    const firstLabel = r.platform === "android" ? "First screen" : "First frame";
+    const firstLabel = r.platform === "android" ? (r.files.first ? "First screen" : "First change") : "First frame";
     if (first || second) {
       lines.push(`| ${firstLabel} | ${label} |`, "| --- | --- |", `| ${first ? `<img src="${first}" width="280">` : "-"} | ${second ? `<img src="${second}" width="280">` : "-"} |`, "");
     }

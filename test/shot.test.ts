@@ -31,6 +31,6 @@ test("shot markdown: per-platform marker, timings, images only when URLs are giv
 test("shot markdown: iOS has no tap figure and failures show the error", () => {
   const ios: ShotResult = { ...base, platform: "ios", timings_ms: { ...base.timings_ms, tap_to_change: null }, second_frame: { kind: "settled", changed: false } };
   assert.match(shotMarkdown(ios), /not measured on iOS/);
-  const bad: ShotResult = { ...base, ok: false, error: "frame did not appear within 60 s" };
+  const bad: ShotResult = { ...base, ok: false, files: {}, timings_ms: {}, second_frame: null, error: "frame did not appear within 60 s" };
   assert.match(shotMarkdown(bad), /No frame captured: frame did not appear within 60 s/);
 });
