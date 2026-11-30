@@ -2,7 +2,7 @@ import { closeSync, fstatSync, mkdtempSync, openSync, readFileSync, readSync, rm
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { BOOT_TIMEOUT_MS, FRAME_TIMEOUT_MS, compareVersions, sh, trySh } from "./util.js";
+import { BOOT_TIMEOUT_MS, FRAME_POLL_MS, FRAME_TIMEOUT_MS, compareVersions, sh, trySh } from "./util.js";
 
 // iOS Simulator operations through `xcrun simctl`. No other tools needed, so this runs on any Mac
 // with Xcode. Input (taps) is not available through simctl; see SimBench notes.
@@ -220,11 +220,19 @@ export async function captureIosFrame(
   udid: string, remainingMs: number, fallbackAfterMs = FRAME_TIMEOUT_MS / 2,
   accept?: (frame: CapturedFrame) => boolean,
 ): Promise<CapturedFrame> {
-  const read = async (timeout: number, signal?: AbortSignal) => {
-    const frame = await readScreenshot(udid, timeout, signal);
-    // A stale framebuffer must not cancel a competing read that can still return the requested frame.
-    if (accept && !accept(frame)) throw new Error("Simulator screenshot did not match the requested frame");
-    return frame;
+  const read = async (timeout: number, signal?: AbortSignal, pollStale = false): Promise<CapturedFrame> => {
+    const until = performance.now() + timeout;
+    let remaining = timeout;
+    while (remaining > 0) {
+      const frame = await readScreenshot(udid, remaining, signal);
+      if (!accept || accept(frame)) return frame;
+      // Keep the primary alive. A completed recovery read of an old screen can poll again.
+      const left = until - performance.now();
+      if (!pollStale || left <= 0) break;
+      await delay(Math.min(FRAME_POLL_MS, left), undefined, { signal });
+      remaining = Math.ceil(until - performance.now());
+    }
+    throw new Error("Simulator screenshot did not match the requested frame");
   };
   if (remainingMs <= fallbackAfterMs) return read(remainingMs);
   const deadline = performance.now() + remainingMs;
@@ -236,14 +244,14 @@ export async function captureIosFrame(
     if (result) return result;
     const remaining = Math.ceil(deadline - performance.now());
     if (remaining <= 0) return await first;
-    // A home frame has time for two recovery reads. Post-launch capture has time for one.
+    // A home-frame observation can restart one stalled recovery transport.
     const recover = async () => {
       try {
-        return await read(Math.min(remaining, FRAME_TIMEOUT_MS), controller.signal);
+        return await read(Math.min(remaining, FRAME_TIMEOUT_MS), controller.signal, true);
       } catch (error) {
         const left = Math.ceil(deadline - performance.now());
         if (remaining <= FRAME_TIMEOUT_MS || left <= 0 || controller.signal.aborted) throw error;
-        return read(left, controller.signal);
+        return read(left, controller.signal, true);
       }
     };
     reads.push(recover());

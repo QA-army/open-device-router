@@ -10,6 +10,7 @@ const execFileP = promisify(execFile);
 // Each CLI invocation owns its cancellation signal. Concurrent library users have separate scopes.
 export const iosBenchmark = new AsyncLocalStorage<{ signal: AbortSignal; owner: string; allocations: Map<string, string | undefined> }>();
 
+export const FRAME_POLL_MS = 250;
 export const STEP_TIMEOUT_MS = 10 * 60_000;
 /** A boot that has not completed by this point counts as a failed sample. */
 export const BOOT_TIMEOUT_MS = 5 * 60_000;

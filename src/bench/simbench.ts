@@ -9,7 +9,7 @@ import { benchEnvironment, benchHarness, type BenchEnvironment } from "./env.js"
 import { isFixtureFirstFrame, isFixtureTapped } from "./frames.js";
 import { sampleDiagnostic } from "../../bench/schema/diagnostics.mjs";
 import { captureIosFrame, ios, IOS_CLEANUP_UNVERIFIED, IosBootTimeout, pickIosTarget, simbenchDevicePrefix, type CapturedFrame, type IosTarget } from "./ios.js";
-import { BOOT_FRAME_TIMEOUT_MS, BOOT_TIMEOUT_MS, errorText, FRAME_TIMEOUT_MS, iosBenchmark, median, now, packageRoot, since, sleep } from "./util.js";
+import { BOOT_FRAME_TIMEOUT_MS, BOOT_TIMEOUT_MS, errorText, FRAME_POLL_MS, FRAME_TIMEOUT_MS, iosBenchmark, median, now, packageRoot, since, sleep } from "./util.js";
 
 export const SIMBENCH_SCHEMA = "simbench/v1";
 export const FIXTURE_ID = "dev.odr.fixture";
@@ -91,8 +91,6 @@ export interface SimbenchOptions {
   log?: (line: string) => void;
 }
 
-const POLL_MS = 250;
-
 async function pollCapturedFrame(
   capture: (remainingMs: number, deadline: number) => Promise<CapturedFrame | undefined>,
   timeoutMs: number,
@@ -107,7 +105,7 @@ async function pollCapturedFrame(
     } catch (e) {
       last = e;
     }
-    if (now() < deadline) await sleep(Math.min(POLL_MS, deadline - now()));
+    if (now() < deadline) await sleep(Math.min(FRAME_POLL_MS, deadline - now()));
   }
   throw new Error(`frame did not appear within ${Math.round(timeoutMs / 1000)} s${last ? ` (last error: ${errorText(last)})` : ""}`);
 }
