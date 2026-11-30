@@ -573,7 +573,19 @@ export interface SweepResult {
  * Finds reservations whose worker is gone (heartbeat lapsed, or owner pid dead on this host) and
  * stops their devices from the stored locator. Reservations held by sessions in this process are skipped.
  */
-export async function sweep(opts: { home?: string; providers?: Provider[]; drivers?: AllocateOptions["drivers"]; env?: NodeJS.ProcessEnv; now?: Date } = {}): Promise<SweepResult[]> {
+type SweepOptions = { home?: string; providers?: Provider[]; drivers?: AllocateOptions["drivers"]; env?: NodeJS.ProcessEnv; now?: Date };
+
+export function sweep(opts: SweepOptions = {}): Promise<SweepResult[]> {
+  return sweepCandidates(opts);
+}
+
+/** Recover one trusted locator in a shared ledger without touching sibling attempts. */
+export function sweepReservation(reservation: string, opts: SweepOptions = {}): Promise<SweepResult[]> {
+  if (!/^r_[0-9a-f]{16}$/.test(reservation)) throw new Error("Invalid ODR reservation id.");
+  return sweepCandidates(opts, reservation);
+}
+
+async function sweepCandidates(opts: SweepOptions, reservation?: string): Promise<SweepResult[]> {
   const env = opts.env ?? process.env;
   const home = opts.home ?? odrHome(env);
   const providers = opts.providers ?? loadValidProviders();
@@ -583,6 +595,7 @@ export async function sweep(opts: { home?: string; providers?: Provider[]; drive
   const stale: Reservation[] = [];
   withLock(home, (state) => {
     for (const r of state.reservations) {
+      if (reservation !== undefined && r.id !== reservation) continue;
       if (mine.has(r.id)) continue;
       if (!(r.status === "reserved" || r.status === "active" || r.status === "releasing" || r.status === "closure_unverified")) continue;
       const ownerGone = r.owner.host === host ? !pidAlive(r.owner.pid) : false;

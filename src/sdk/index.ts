@@ -1,5 +1,5 @@
 // Public SDK. `import { allocate } from "opendevicerouter"`.
-export { allocate, withSession, sweep, OdrSession, RouteRefusedError, SessionError } from "../session/session.js";
+export { allocate, withSession, sweep, sweepReservation, OdrSession, RouteRefusedError, SessionError } from "../session/session.js";
 export type { AllocateOptions, SweepResult } from "../session/session.js";
 export type { Receipt, Outcome } from "../session/receipt.js";
 export { RECEIPT_SCHEMA } from "../session/receipt.js";
