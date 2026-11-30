@@ -130,6 +130,8 @@ import { attach } from "opendevicerouter";
 const session = await attach();   // reads ODR_SESSION_FILE; talks to odr over loopback with a bearer token
 ```
 
+For an in-process native test engine that supports agent-device attachment, allocate explicitly with `provider: "local"`, an exact stopped simulator or emulator and `localAgentDeviceSession: "<unique name>-0"`. `session.localAgentDeviceBinding()` supplies the confirmed device ID, session name and private socket state directory in attach-only mode. Pass that binding directly to the engine inside the worker. ODR retains ownership of the device and verifies power-off during release; keep the binding out of receipts and diagnostics. Only one ODR attachment may claim an exact local device at a time, even across different ODR ledgers on the same host and OS account.
+
 ## Midscene
 
 ```ts

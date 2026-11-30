@@ -22,6 +22,7 @@ import type {
   DeviceIdentity,
   Driver,
   DriverModule,
+  LocalAgentDeviceBinding,
   Locator,
   Point,
   Screenshot,
@@ -49,6 +50,8 @@ export interface AllocateOptions {
   build?: BuildSource;
   /** App to launch after install: a bundle id/package, or true to launch the installed build. Default true when a build is given. */
   launch?: string | boolean;
+  /** Name the session for an in-process attachment to one explicitly selected local device. */
+  localAgentDeviceSession?: string;
   tenant?: string;
   runId?: string;
   /** Heartbeat interval. Each heartbeat renews the reservation and takes a probe screenshot. Default 20 s. */
@@ -162,6 +165,12 @@ export class OdrSession {
   /** Private provider handle (session id, viewer URL, adb serial). Never written to the receipt. */
   handle(): Record<string, unknown> {
     return this.#driver.handle();
+  }
+
+  /** Attach within this worker. ODR owns release. The binding carries no network address or token. */
+  localAgentDeviceBinding(): LocalAgentDeviceBinding | undefined {
+    if (!this.#opts.localAgentDeviceSession || this.released || this.#receipt.health.dropped) return undefined;
+    return this.#driver.localAgentDeviceBinding?.();
   }
 
   /** A copy of the receipt so far. */
@@ -384,6 +393,10 @@ function baseReceipt(id: string, request: RouteRequest): Receipt {
  * the first usable screenshot. If any step fails, the device is released before the error is thrown.
  */
 export async function allocate(request: RouteRequest, opts: AllocateOptions = {}): Promise<OdrSession> {
+  if (opts.localAgentDeviceSession !== undefined && (!/^[a-zA-Z0-9_-]{1,62}-0$/.test(opts.localAgentDeviceSession) ||
+      request.provider !== "local" || !request.model?.trim() || (request.platform !== "ios" && request.platform !== "android"))) {
+    throw new SessionError("unsupported_local_binding", "Agent-device attachment needs an exact local iOS simulator or Android emulator.");
+  }
   const t0 = Date.now();
   const env = opts.env ?? process.env;
   const home = opts.home ?? odrHome(env);
@@ -457,7 +470,8 @@ export async function allocate(request: RouteRequest, opts: AllocateOptions = {}
   live.add(session);
   if (opts.handleSignals !== false) hookProcess();
   const onAbort = () => void session.release("cancelled", new SessionError("cancelled", "aborted by caller"));
-  opts.signal?.addEventListener("abort", onAbort, { once: true });
+  // Native boot has to finish reporting its device before its owner can verify or recover shutdown.
+  if (!opts.localAgentDeviceSession) opts.signal?.addEventListener("abort", onAbort, { once: true });
 
   const ctx: AllocateContext = {
     reservation: id,
@@ -466,6 +480,7 @@ export async function allocate(request: RouteRequest, opts: AllocateOptions = {}
     control,
     profile,
     build: opts.build,
+    localAgentDeviceSession: opts.localAgentDeviceSession,
     minutes: req.minutes,
     tenant: opts.tenant ?? env.ODR_TENANT ?? "odr",
     run_id: opts.runId ?? env.ODR_RUN_ID ?? id,
@@ -494,6 +509,7 @@ export async function allocate(request: RouteRequest, opts: AllocateOptions = {}
     if (allocated.phases.launch_ms !== undefined) receipt.timings_ms.launch = allocated.phases.launch_ms;
     session.device = allocated.device;
     receipt.device = allocated.device;
+    if (opts.localAgentDeviceSession && opts.signal?.aborted) throw new SessionError("cancelled", "aborted by caller");
     updateReservation(home, id, (r) => {
       r.status = "active";
     });
@@ -540,6 +556,7 @@ export async function allocate(request: RouteRequest, opts: AllocateOptions = {}
     }
     receipt.timings_ms.first_frame = Date.now() - tf;
     receipt.timings_ms.run_to_first_frame = Date.now() - t0;
+    if (opts.localAgentDeviceSession && opts.signal?.aborted) throw new SessionError("cancelled", "aborted by caller");
     session._startHeartbeat();
     log(`odr: ${provider.id} ${allocated.device.model ?? profile.model} ready in ${receipt.timings_ms.run_to_first_frame} ms`);
     return session;

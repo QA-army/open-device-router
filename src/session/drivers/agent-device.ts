@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { Key } from "../../core/types.js";
-import type { AllocateContext, Allocated, BuildSource, ClosureResult, Driver, DriverModule, Locator, Point, Screenshot } from "../types.js";
+import type { AllocateContext, Allocated, BuildSource, ClosureResult, Driver, DriverModule, LocalAgentDeviceBinding, Locator, Point, Screenshot } from "../types.js";
+import { androidAvdName, recoverAndroidBoot } from "./android-boot-recovery.js";
+import { localDeviceLockKey, lockLocalDevice, ownsLocalDevice, unlockLocalDevice } from "./local-device-lock.js";
 
 const run = promisify(execFile);
 
@@ -39,23 +41,37 @@ class AgentDeviceDriver implements Driver {
   #session = "";
   #deviceId?: string;
   #released = false;
+  #binding?: LocalAgentDeviceBinding;
+  #attachable = false;
+  #localOwner?: { key: string; reservation: string; model: string };
   #closeReport?: { released?: boolean; closed?: boolean };
 
   async allocate(ctx: AllocateContext): Promise<Allocated> {
     const ad = await loadAgentDevice();
     const { profile, control } = ctx;
     this.#platform = profile.platform === "android" ? "android" : "ios";
+    this.#attachable = ctx.localAgentDeviceSession !== undefined;
+    if (this.#attachable && (ctx.provider.id !== "local" || control.lease_backend || control.lease_provider)) {
+      throw new Error("Agent-device attachment requires the local driver.");
+    }
     this.#dir = mkdtempSync(join(tmpdir(), "odr-ad-"));
-    this.#session = `odr-${ctx.reservation.slice(2, 10)}`;
-    const locator = {
+    this.#session = ctx.localAgentDeviceSession ?? `odr-${ctx.reservation.slice(2, 10)}`;
+    const locator: Locator = {
       driver: "agent-device",
       session: this.#session,
       platform: this.#platform,
       ...(control.lease_provider ? { lease_provider: control.lease_provider } : {}),
     };
     ctx.onLocator(locator);
-    this.#host = await ad.startAgentDevice({ stateDir: join(this.#dir, "state") });
+    const stateDir = join(this.#dir, "state");
+    this.#host = await ad.startAgentDevice({ stateDir });
     this.#client = this.#host.client;
+    if (this.#attachable) {
+      const config = this.#host.clientConfig;
+      if (config?.stateDir !== stateDir || config.daemonLifecycle !== "attach" || config.daemonTransport !== "socket") {
+        throw new Error("The installed agent-device does not support attaching to this local daemon.");
+      }
+    }
     // Tenant isolation in agent-device is bound to a provider lease, so it is only set for lease backends.
     this.#ov = control.lease_backend
       ? { session: this.#session, tenant: ctx.tenant, runId: ctx.run_id, sessionIsolation: "tenant" }
@@ -85,6 +101,16 @@ class AgentDeviceDriver implements Driver {
     }
 
     const wanted = profile.model !== "*" ? (profile.provider_device ?? profile.model) : ctx.request.model;
+    const pinned = this.#attachable ? await this.#selectStoppedDevice(wanted) : undefined;
+    if (pinned) {
+      const key = localDeviceLockKey(this.#platform, this.#platform === "ios" ? pinned.id : pinned.name);
+      Object.assign(locator, { binding_key: key, binding_reservation: ctx.reservation, binding_model: pinned.name });
+      ctx.onLocator(locator);
+      lockLocalDevice(key, ctx.reservation);
+      this.#localOwner = { key, reservation: ctx.reservation, model: pinned.name };
+      // Repeat the precheck after taking the lock, since another worker could have booted meanwhile.
+      if ((await this.#selectStoppedDevice(wanted)).id !== pinned.id) throw new Error("The selected local device changed before boot.");
+    }
     const before = await this.#listBooted();
     if (!this.#lease) {
       // The daemon can launch a local device before returning its identifier.
@@ -94,18 +120,20 @@ class AgentDeviceDriver implements Driver {
     const boot = await this.#client.devices.boot({
       ...this.#ov,
       platform: this.#platform,
-      ...(wanted ? { device: wanted } : {}),
+      ...(pinned && this.#platform === "ios" ? { udid: pinned.id } : wanted ? { device: pinned?.name ?? wanted } : {}),
       pick: "newest",
       // No display (CI, containers): start emulators with -no-window. ODR_HEADLESS=1|0 overrides.
       headless: ctx.env.ODR_HEADLESS ? ctx.env.ODR_HEADLESS === "1" : process.platform === "linux" && !ctx.env.DISPLAY && !ctx.env.WAYLAND_DISPLAY,
       timeoutMs: 600_000,
+    }).catch((error: unknown) => {
+      const owner = this.#localOwner;
+      if (!pinned || this.#platform !== "android" || !owner) throw error;
+      return recoverAndroidBoot(error, pinned.name, () => ownsLocalDevice(owner.key, owner.reservation));
     });
     this.#deviceId = boot.id;
     this.#bootedByUs = !before.has(boot.id);
     ctx.onLocator({
-      driver: "agent-device",
-      session: this.#session,
-      platform: this.#platform,
+      ...locator,
       device_id: boot.id,
       booted_by_odr: this.#bootedByUs,
       ...(this.#lease ? { lease_id: this.#lease.leaseId, tenant: ctx.tenant, run_id: ctx.run_id } : {}),
@@ -114,6 +142,11 @@ class AgentDeviceDriver implements Driver {
     this.#bootPending = false;
     const devices: any[] = await this.#client.devices.list({ ...this.#ov, platform: this.#platform }).catch(() => []);
     const d = devices.find((x) => x.id === boot.id);
+    if (pinned) {
+      const correctDevice = this.#platform === "ios" ? boot.id === pinned.id : await androidAvdName(boot.id) === pinned.name;
+      if (!correctDevice || !this.#bootedByUs || !d?.booted) throw new Error("The selected local device could not be confirmed.");
+      this.#binding = { deviceId: boot.id, session: this.#session, client: { stateDir, daemonLifecycle: "attach" } };
+    }
     return {
       device: {
         provider: ctx.provider.id,
@@ -127,6 +160,22 @@ class AgentDeviceDriver implements Driver {
       },
       phases: {},
     };
+  }
+
+  async #selectStoppedDevice(wanted: string | undefined): Promise<{ id: string; name: string }> {
+    if (!wanted) throw new Error("An exact local device is required.");
+    const devices: any[] = await this.#client.devices.list({ ...this.#ov, platform: this.#platform });
+    const matches = devices.filter(device => device.id === wanted || device.name === wanted);
+    const device = matches.length === 1 ? matches[0] : undefined;
+    const kind = this.#platform === "ios" ? "simulator" : "emulator";
+    if (!device || device.kind !== kind || device.booted !== false) {
+      throw new Error("Choose one powered-off local simulator or emulator by exact name or ID.");
+    }
+    return device;
+  }
+
+  localAgentDeviceBinding(): LocalAgentDeviceBinding | undefined {
+    return this.#released || !this.#binding ? undefined : structuredClone(this.#binding);
   }
 
   async #listBooted(): Promise<Set<string>> {
@@ -194,7 +243,13 @@ class AgentDeviceDriver implements Driver {
     this.#released = true;
     const report: { released?: boolean; closed?: boolean } = {};
     if (this.#client) {
-      await this.#client.sessions.close({ ...this.#ov, shutdown: this.#bootedByUs }).catch(() => undefined);
+      await this.#client.sessions.close({ ...this.#ov, shutdown: this.#bootedByUs && !this.#attachable }).catch(() => undefined);
+      // An attached engine can close the shared session first. Shut down only the device ODR booted.
+      if (this.#localOwner && this.#bootedByUs && this.#deviceId &&
+          await deviceIsOff(this.#platform, this.#deviceId, this.#localOwner.model) === false) {
+        const selection = this.#platform === "ios" ? { udid: this.#deviceId } : { serial: this.#deviceId };
+        await this.#client.devices.shutdown({ platform: this.#platform, ...selection }).catch(() => undefined);
+      }
       if (this.#lease) {
         const r = await this.#client.leases.release({ ...this.#ov, ...this.#lease }).catch(() => ({ released: false }));
         report.released = r.released;
@@ -216,13 +271,15 @@ class AgentDeviceDriver implements Driver {
     if (r.closed === false) return { status: "unverified", method: "driver", detail: "daemon shutdown pending" };
     if (this.#bootedByUs && this.#deviceId) {
       // Shutdown is asynchronous on both platforms; give it up to 60 s before calling it unverified.
-      let off = await deviceIsOff(this.#platform, this.#deviceId);
-      for (let i = 0; off === false && i < 30; i += 1) {
+      let off = await deviceIsOff(this.#platform, this.#deviceId, this.#localOwner?.model);
+      for (let i = 0; i < 30 && (off === false || (this.#attachable && off === undefined)); i += 1) {
         await new Promise((r) => setTimeout(r, 2000));
-        off = await deviceIsOff(this.#platform, this.#deviceId);
+        off = await deviceIsOff(this.#platform, this.#deviceId, this.#localOwner?.model);
       }
       if (off === false) return { status: "unverified", method: "driver", detail: "device still booted 60 s after shutdown" };
+      if (this.#attachable && off !== true) return { status: "unverified", method: "driver", detail: "device shutdown could not be confirmed" };
     }
+    if (this.#localOwner) unlockLocalDevice(this.#localOwner.key, this.#localOwner.reservation);
     return { status: "verified", method: "driver", detail: this.#lease ? "lease released, daemon closed" : "session closed, daemon closed" };
   }
 
@@ -235,15 +292,20 @@ function unresolvedBootClosure(): ClosureResult {
   return { status: "unverified", method: "driver", detail: "local boot did not return a device ID; check the local device inventory" };
 }
 
-async function deviceIsOff(platform: "ios" | "android", id: string): Promise<boolean | undefined> {
+async function deviceIsOff(platform: "ios" | "android", id: string, expectedModel?: string): Promise<boolean | undefined> {
   try {
     if (platform === "ios") {
       const { stdout } = await run("xcrun", ["simctl", "list", "devices", "-j"]);
       const all = Object.values(JSON.parse(stdout).devices as Record<string, { udid: string; state: string }[]>).flat();
       const d = all.find((x) => x.udid === id);
-      return d ? d.state !== "Booted" : true;
+      return d ? expectedModel ? d.state === "Shutdown" : d.state !== "Booted" : true;
     }
     const { stdout } = await run("adb", ["devices"]);
+    if (expectedModel) {
+      const present = stdout.split("\n").some(line => line.trim().split(/\s+/)[0] === id);
+      if (!present) return true;
+      return await androidAvdName(id) === expectedModel ? false : undefined;
+    }
     return !stdout.split("\n").some((l) => l.startsWith(id));
   } catch {
     return undefined;
@@ -258,18 +320,27 @@ async function sweep(locator: Locator, env: NodeJS.ProcessEnv): Promise<ClosureR
     void env;
     return { status: "unverified", method: "driver", detail: `${locator.lease_provider} lease ${locator.lease_id ?? "?"} ends at the provider TTL; check the provider dashboard` };
   }
+  const native = typeof locator.binding_key === "string" && typeof locator.binding_reservation === "string" && typeof locator.binding_model === "string"
+    ? { key: locator.binding_key, reservation: locator.binding_reservation, model: locator.binding_model } : undefined;
+  if (native && !ownsLocalDevice(native.key, native.reservation)) {
+    return locator.booted_by_odr === true || locator.boot_pending === true
+      ? { status: "unverified", method: "driver", detail: "local device ownership could not be confirmed" }
+      : { status: "verified", method: "driver", detail: "no local device was booted by this reservation" };
+  }
   if (locator.boot_pending === true) return unresolvedBootClosure();
   if (!locator.device_id || locator.booted_by_odr !== true) {
+    if (native) unlockLocalDevice(native.key, native.reservation);
     return { status: "verified", method: "driver", detail: "odr did not boot this device; left running" };
   }
   const id = String(locator.device_id);
   try {
     if (platform === "ios") await run("xcrun", ["simctl", "shutdown", id]);
-    else await run("adb", ["-s", id, "emu", "kill"]);
+    else if (!native || await androidAvdName(id) === native.model) await run("adb", ["-s", id, "emu", "kill"]);
   } catch {
     /* already off */
   }
-  const off = await deviceIsOff(platform, id);
+  const off = await deviceIsOff(platform, id, native?.model);
+  if (off && native) unlockLocalDevice(native.key, native.reservation);
   return off ? { status: "verified", method: "driver", detail: "device shut down" } : { status: "unverified", method: "driver", detail: "could not confirm shutdown" };
 }
 

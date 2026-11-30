@@ -42,6 +42,8 @@ Benchmark-only posts (amended 2026-11-23): a post about SimBench (`odr bench`) a
 
 ### 1.1 `odr run` for the first targets (built; per-provider acceptance pending)
 
+- The SDK exposes a private, in-process `agent-device` binding for one explicitly selected local native device. A device engine can attach to the already owned slot. ODR retains the lifecycle and verifies power-off.
+
 - **Outcome:** `odr run --surface ios-simulator --minutes 10 -- <command>` picks a provider, runs `agent-device connect`, runs the caller's command with the session set, disconnects, and debits the ledger with the measured duration.
 - **Non-goals:** paid routing, retries on another provider, browser clouds.
 - **Dependencies:** agent-device 0.21 or newer; a project-owned account on Limrun, Revyl, and AWS for testing.

@@ -28,6 +28,13 @@ export interface DeviceIdentity {
   confirmed_by: "provider_api" | "driver" | "requested_only";
 }
 
+/** In-process attachment to a local daemon already owned by this ODR session. Never store in a receipt. */
+export interface LocalAgentDeviceBinding {
+  readonly deviceId: string;
+  readonly session: string;
+  readonly client: { readonly stateDir: string; readonly daemonLifecycle: "attach" };
+}
+
 export interface Screenshot {
   png: Buffer;
   width: number;
@@ -57,6 +64,7 @@ export interface AllocateContext {
   control: Control;
   profile: DeviceProfile;
   build?: BuildSource;
+  localAgentDeviceSession?: string;
   /** Provider build id produced by prepareBuild, when install happens before allocation. */
   prepared_build?: string;
   minutes: number;
@@ -103,6 +111,7 @@ export interface Driver {
   /** Minutes the provider reports for this session, when it reports them. */
   providerMinutes?(): Promise<number | undefined>;
   handle(): Record<string, unknown>;
+  localAgentDeviceBinding?(): LocalAgentDeviceBinding | undefined;
 }
 
 export interface DriverModule {

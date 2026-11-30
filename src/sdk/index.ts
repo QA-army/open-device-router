@@ -3,7 +3,7 @@ export { allocate, withSession, sweep, sweepReservation, OdrSession, RouteRefuse
 export type { AllocateOptions, SweepResult } from "../session/session.js";
 export type { Receipt, Outcome } from "../session/receipt.js";
 export { RECEIPT_SCHEMA } from "../session/receipt.js";
-export type { BuildSource, DeviceIdentity, Screenshot, Point, ClosureResult } from "../session/types.js";
+export type { BuildSource, DeviceIdentity, Screenshot, Point, ClosureResult, LocalAgentDeviceBinding } from "../session/types.js";
 export { route, resolveSurface, matchProfile, osMatches, TYPE_ORDER } from "../core/router.js";
 export type { RouteRequest, Decision, Candidate, SkipReason, SpendPolicy } from "../core/router.js";
 export type { Provider, DeviceProfile, Control, Input, Key, BuildFormat, Platform, DeviceKind } from "../core/types.js";
