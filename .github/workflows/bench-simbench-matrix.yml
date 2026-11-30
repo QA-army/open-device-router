@@ -51,15 +51,12 @@ env:
 
 jobs:
   ios:
-    name: ios (${{ matrix.label }})
+    name: ios (${{ matrix.runner }}, ${{ matrix.slot }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { runner: macos-15, label: macos-15, slot: both }
-          - { runner: macos-26, label: macos-26, slot: both }
-          - { runner: macos-15-intel, label: macos-15-intel, slot: newest }
-          - { runner: macos-15-intel, label: macos-15-intel-previous, slot: previous }
+        runner: [macos-15, macos-26, macos-26-intel]
+        slot: [newest, previous]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     env:
@@ -88,7 +85,7 @@ jobs:
             const r = JSON.parse(require("fs").readFileSync(0, "utf8")).runtimes
               .filter((x) => x.isAvailable && x.platform === "iOS")
               .sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }));
-            const slots = { both: [0, 1], newest: [0], previous: [1] }[process.env.RUNTIME_SLOT];
+            const slots = { newest: [0], previous: [1] }[process.env.RUNTIME_SLOT];
             if (!slots.every(i => r[i])) throw Error("Requested iOS runtime missing from the runner");
             console.log(slots.map(i => r[i].identifier).join(" "));')
           [[ -n "$list" ]] || { echo "No available iOS runtimes"; exit 1; }
@@ -131,19 +128,19 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: diagnostic-phases-${{ matrix.label }}-${{ github.run_attempt }}
+          name: diagnostic-phases-${{ matrix.runner }}-${{ matrix.slot }}-${{ github.run_attempt }}
           path: bench/tmp/diagnostics/
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: simbench-${{ matrix.label }}
+          name: simbench-${{ matrix.runner }}-${{ matrix.slot }}
           path: bench/tmp/out
           if-no-files-found: warn
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: cards-${{ matrix.label }}
+          name: cards-${{ matrix.runner }}-${{ matrix.slot }}
           path: bench/tmp/cards
           if-no-files-found: ignore
 
