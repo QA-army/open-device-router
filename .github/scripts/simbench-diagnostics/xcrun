@@ -17,8 +17,8 @@ if [[ ${1:-} == bootstatus && ${3:-} == -b && $# == 3 ]]; then
   fi
   spool=$(mktemp "$ODR_SIMBENCH_CAPTURE_MAP/boot.XXXXXXXX") || exec /usr/bin/xcrun "${original[@]}"
   here=${BASH_SOURCE[0]%/*}
-  python3 "$here/boot.py" "$spool" "$2" "${set_args[@]}" </dev/null >/dev/null 2>&1 &
-  exec /usr/bin/xcrun "${original[@]}" -d > >(/usr/bin/tee -a "$spool"; : > "$spool.done")
+  python3 "$here/boot.py" "$spool" "$$" "$2" "${set_args[@]}" </dev/null >/dev/null 2>&1 &
+  exec /usr/bin/xcrun "${original[@]}" -d > "$spool"
 fi
 # The boot observer maps only an independently matched UUID and job owner to this private directory.
 if [[ -z ${ODR_SIMBENCH_CAPTURE_MAP:-} || ! ${2:-} =~ ^[[:xdigit:]-]{36}$ ]]; then

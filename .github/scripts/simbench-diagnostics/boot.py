@@ -51,17 +51,20 @@ def resources(directory):
     return sample
 
 
-def spool_lines(spool):
+def spool_lines(spool, producer):
     done = Path(str(spool) + ".done")
     deadline = time.monotonic() + 12 * 60
     with spool.open() as source:
         while time.monotonic() < deadline:
-            complete = done.is_file()
+            # The shell that started this observer execs Apple in place. Reparenting marks
+            # the end of that exact producer, even if its PID is later reused.
+            complete = os.getppid() != producer
             position = source.tell()
             line = source.readline()
             if line.endswith("\n") or (line and complete):
                 yield line
             elif complete:
+                done.touch()
                 return
             else:
                 source.seek(position)
@@ -81,7 +84,7 @@ def finish_observers():
     summary.write_text(json.dumps({"started": len(spools), "pending_after_trial": pending}) + "\n")
 
 
-def observe(spool, udid, set_args):
+def observe(spool, producer, udid, set_args):
     label = owned_label(udid, set_args)
     if not label:
         return
@@ -95,7 +98,7 @@ def observe(spool, udid, set_args):
     latest = None
     start = spool.stat().st_birthtime
     with (directory / (label + ".jsonl")).open("x") as target:
-        lines = spool_lines(spool)
+        lines = spool_lines(spool, producer)
         for line in lines:
             progress = re.search(r" Status=(\d+), isTerminal=(YES|NO), Elapsed=(\d+):(\d+)(?::(\d+))?\.", line)
             if progress is None:
@@ -140,7 +143,7 @@ if __name__ == "__main__":
     else:
         spool = Path(sys.argv[1])
         try:
-            observe(spool, sys.argv[2], sys.argv[3:])
+            observe(spool, int(sys.argv[2]), sys.argv[3], sys.argv[4:])
         except (KeyError, OSError, ValueError, subprocess.SubprocessError):
             pass
         finally:
