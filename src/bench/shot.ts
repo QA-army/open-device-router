@@ -118,7 +118,9 @@ export async function runShot(opts: ShotOptions): Promise<ShotResult> {
     try {
       udid = await ios.create("odr-shot", t);
       await ios.bootWait(udid, SHOT_BOOT_TIMEOUT_MS);
-      const home = await pollFrame(() => ios.screenshot(udid!), (png) => frameProblem(png) === undefined, BOOT_FRAME_TIMEOUT_MS);
+      // Leave time to retry a stalled simctl capture before the frame deadline.
+      const capture = (remainingMs: number) => ios.screenshot(udid!, Math.min(FRAME_TIMEOUT_MS / 2, remainingMs));
+      const home = await pollFrame(capture, (png) => frameProblem(png) === undefined, BOOT_FRAME_TIMEOUT_MS);
       res.timings_ms.boot = since(t0);
       let s = now();
       await ios.install(udid, opts.app);
@@ -126,7 +128,7 @@ export async function runShot(opts: ShotOptions): Promise<ShotResult> {
       s = now();
       await ios.launch(udid, appId);
       res.timings_ms.launch = since(s);
-      const first = await pollFrame(() => ios.screenshot(udid!), (png) => isAppFrame(png, home), FRAME_TIMEOUT_MS);
+      const first = await pollFrame(capture, (png) => isAppFrame(png, home), FRAME_TIMEOUT_MS);
       res.timings_ms.launch_to_first_frame = since(s);
       res.timings_ms.run_to_first_frame = since(t0);
       res.files.first = save("first-frame.png", first);
