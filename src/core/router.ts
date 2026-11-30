@@ -231,7 +231,7 @@ function evaluate(
   if (drives) {
     const c = p.control;
     if (!c) return skip("no_session_driver");
-    if (c.screenshot !== "whole_session") return skip("screenshot_not_guaranteed");
+    if (c.screenshot !== "whole_session" && c.driver !== "local-chromium") return skip("screenshot_not_guaranteed");
     const missing = (req.needs ?? []).filter((n) => !c.inputs.includes(n));
     if (req.build_format && !missing.includes("install") && !c.inputs.includes("install")) missing.push("install");
     if (missing.length) return skip("input_not_supported", { detail: missing.join(",") });

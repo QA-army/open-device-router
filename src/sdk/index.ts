@@ -20,3 +20,6 @@ export { createHyperbrowserDriver } from "../session/drivers/hyperbrowser.js";
 export type { HyperbrowserAttempt, HyperbrowserSessions } from "../session/drivers/hyperbrowser.js";
 export { browserStackTransport, createBrowserStackDriver } from "../session/drivers/browserstack.js";
 export type { BrowserStackAttempt, BrowserStackTransport } from "../session/drivers/browserstack.js";
+
+export { openLocalChromium, recoverLocalChromium } from "./local-chromium.js";
+export type { LocalChromiumAttempt } from "./local-chromium.js";

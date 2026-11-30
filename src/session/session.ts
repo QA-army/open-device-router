@@ -354,7 +354,7 @@ export class OdrSession {
 
 function withDefaultNeeds(req: RouteRequest, opts: AllocateOptions): RouteRequest {
   const needs = new Set<Input>(req.needs ?? []);
-  needs.add("screenshot");
+  if (!(req.provider === "local-chromium" && opts.drivers?.["local-chromium"])) needs.add("screenshot");
   if (opts.build) needs.add("install");
   if (opts.launch || opts.build) needs.add("launch");
   return {
@@ -396,6 +396,9 @@ export async function allocate(request: RouteRequest, opts: AllocateOptions = {}
 
   let decision!: Decision;
   withLock(home, (state) => {
+    if (req.provider === "local-chromium" && opts.drivers?.["local-chromium"] && state.reservations.length) {
+      throw new SessionError("already_reserved", "This local attempt already owns a reservation.");
+    }
     decision = route(req, providers, state, new Date(), !!opts.drivers?.hyperbrowser, !!opts.drivers?.browserstack);
     const c = decision.chosen;
     if (!c) return;
@@ -509,6 +512,14 @@ export async function allocate(request: RouteRequest, opts: AllocateOptions = {}
       const tl = Date.now();
       await driver.launch(target);
       receipt.timings_ms.launch = Date.now() - tl;
+    }
+
+    // The local runner owns protected-page media. Confirm the exact Chrome
+    // process over its private control channel without capturing customer pixels.
+    if (control.driver === "local-chromium") {
+      await driver.heartbeat();
+      session._startHeartbeat();
+      return session;
     }
 
     const tf = Date.now();
