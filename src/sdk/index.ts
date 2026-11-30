@@ -15,3 +15,6 @@ export type { SessionLike, SessionFile } from "./attach.js";
 export { midsceneInterface } from "./midscene.js";
 export { serveSession } from "../session/serve.js";
 export { decodePng, isUsableFrame, frameProblem, frameDifference } from "../session/png.js";
+
+export { createHyperbrowserDriver } from "../session/drivers/hyperbrowser.js";
+export type { HyperbrowserAttempt, HyperbrowserSessions } from "../session/drivers/hyperbrowser.js";

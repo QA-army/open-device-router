@@ -35,6 +35,7 @@ class AgentDeviceDriver implements Driver {
   #shots = 0;
   #platform: "ios" | "android" = "ios";
   #bootedByUs = false;
+  #bootPending = false;
   #session = "";
   #deviceId?: string;
   #released = false;
@@ -46,12 +47,13 @@ class AgentDeviceDriver implements Driver {
     this.#platform = profile.platform === "android" ? "android" : "ios";
     this.#dir = mkdtempSync(join(tmpdir(), "odr-ad-"));
     this.#session = `odr-${ctx.reservation.slice(2, 10)}`;
-    ctx.onLocator({
+    const locator = {
       driver: "agent-device",
       session: this.#session,
       platform: this.#platform,
       ...(control.lease_provider ? { lease_provider: control.lease_provider } : {}),
-    });
+    };
+    ctx.onLocator(locator);
     this.#host = await ad.startAgentDevice({ stateDir: join(this.#dir, "state") });
     this.#client = this.#host.client;
     // Tenant isolation in agent-device is bound to a provider lease, so it is only set for lease backends.
@@ -84,6 +86,11 @@ class AgentDeviceDriver implements Driver {
 
     const wanted = profile.model !== "*" ? (profile.provider_device ?? profile.model) : ctx.request.model;
     const before = await this.#listBooted();
+    if (!this.#lease) {
+      // The daemon can launch a local device before returning its identifier.
+      ctx.onLocator({ ...locator, boot_pending: true });
+      this.#bootPending = true;
+    }
     const boot = await this.#client.devices.boot({
       ...this.#ov,
       platform: this.#platform,
@@ -104,6 +111,7 @@ class AgentDeviceDriver implements Driver {
       ...(this.#lease ? { lease_id: this.#lease.leaseId, tenant: ctx.tenant, run_id: ctx.run_id } : {}),
       ...(control.lease_provider ? { lease_provider: control.lease_provider } : {}),
     });
+    this.#bootPending = false;
     const devices: any[] = await this.#client.devices.list({ ...this.#ov, platform: this.#platform }).catch(() => []);
     const d = devices.find((x) => x.id === boot.id);
     return {
@@ -203,6 +211,7 @@ class AgentDeviceDriver implements Driver {
   async verifyClosed(): Promise<ClosureResult> {
     const r = this.#closeReport ?? {};
     if (!this.#host) return { status: "verified", method: "driver", detail: "no daemon was started" };
+    if (this.#bootPending) return unresolvedBootClosure();
     if (this.#lease && r.released !== true) return { status: "unverified", method: "driver", detail: "lease release not confirmed" };
     if (r.closed === false) return { status: "unverified", method: "driver", detail: "daemon shutdown pending" };
     if (this.#bootedByUs && this.#deviceId) {
@@ -220,6 +229,10 @@ class AgentDeviceDriver implements Driver {
   handle(): Record<string, unknown> {
     return { session: this.#session, device_id: this.#deviceId, lease_id: this.#lease?.leaseId };
   }
+}
+
+function unresolvedBootClosure(): ClosureResult {
+  return { status: "unverified", method: "driver", detail: "local boot did not return a device ID; check the local device inventory" };
 }
 
 async function deviceIsOff(platform: "ios" | "android", id: string): Promise<boolean | undefined> {
@@ -245,6 +258,7 @@ async function sweep(locator: Locator, env: NodeJS.ProcessEnv): Promise<ClosureR
     void env;
     return { status: "unverified", method: "driver", detail: `${locator.lease_provider} lease ${locator.lease_id ?? "?"} ends at the provider TTL; check the provider dashboard` };
   }
+  if (locator.boot_pending === true) return unresolvedBootClosure();
   if (!locator.device_id || locator.booted_by_odr !== true) {
     return { status: "verified", method: "driver", detail: "odr did not boot this device; left running" };
   }

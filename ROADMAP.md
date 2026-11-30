@@ -137,3 +137,5 @@ Also in this stage: Python and Go SDKs once the request, session and receipt sha
 - Automated account creation, account rotation, or shared keys. See `docs/account-policy.md`.
 - Hosting devices.
 - A paid path that spends without a budget the user set in advance. Budget mode is opt-in, capped per session and per month, and off by default.
+
+- Hyperbrowser host-bound SDK lifecycle is available for qualification with an authorized attempt and a base-browser budget. The hosted Run, upstream session capture and independently verified closure still need a live witness.

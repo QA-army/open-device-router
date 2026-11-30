@@ -232,7 +232,7 @@ test("Appetize free-only needs a plan-matched allowance, and starter bills only 
   const stale = route(req, providers, s, now);
   assert.equal(stale.considered.find((c) => c.provider === "appetize" && c.plan === "starter")?.skip, "overage_bills_remaining_unverified");
   assert.equal(stale.considered.find((c) => c.provider === "appetize" && c.plan === undefined)?.skip, "other_plan");
-  s.reconciliations.push({ provider: "appetize", at: "2026-11-22T11:00:00Z", period: "2026-11", provider_minutes: 100, local_minutes: 0 });
+  s.reconciliations.push({ provider: "appetize", at: "2026-11-22T11:00:00Z", period: "2026-11", provider_minutes: 100, local_minutes: 0, usage_complete: true });
   const fresh = route(req, providers, s, now);
   assert.equal(fresh.chosen?.provider, "appetize");
   assert.equal(fresh.chosen?.basis, "provider_reconciled");

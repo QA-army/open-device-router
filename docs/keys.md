@@ -83,7 +83,7 @@ These are in the onboarding walk (`odr onboard`). A session driver is built only
 | BrowserStack | stub | `BROWSERSTACK_USERNAME`, `BROWSERSTACK_ACCESS_KEY` | [sign up](https://www.browserstack.com/users/sign_up) |
 | Cloudflare Browser Rendering | stub | `CLOUDFLARE_API_TOKEN` | [sign up](https://dash.cloudflare.com/sign-up) |
 | Genymotion SaaS | stub | `GENYMOTION_API_TOKEN` | [sign up](https://account.geny.io/signup) |
-| Hyperbrowser | stub | none listed | https://www.hyperbrowser.ai |
+| Hyperbrowser | built | none listed | https://www.hyperbrowser.ai |
 | Kernel | stub | none listed | https://www.kernel.sh |
 | Kobiton | stub | none listed | [sign up](https://portal.kobiton.com/register) |
 | Mobilerun | stub | none listed | [sign up](https://cloud.mobilerun.ai) |

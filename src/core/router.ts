@@ -186,6 +186,7 @@ function evaluate(
   surface: Surface,
   state: State,
   now: Date,
+  hasHyperbrowserAttempt: boolean,
 ): Candidate {
   const base: Candidate = {
     provider: p.id,
@@ -203,6 +204,10 @@ function evaluate(
   if (req.provider && req.provider !== p.id) return skip("not_selected");
   const connection = state.connections[p.id];
   if (!connection) return skip("not_connected");
+  const scopedBrowser = p.control?.driver === "hyperbrowser";
+  if (scopedBrowser && !hasHyperbrowserAttempt) {
+    return skip("no_verified_control_path", { detail: "requires a host-bound browser attempt" });
+  }
   if ((a.plan ?? undefined) !== (connection.plan ?? undefined)) {
     return skip("other_plan", { detail: `connected plan is ${connection.plan ?? "free"}` });
   }
@@ -233,6 +238,12 @@ function evaluate(
     if (!profile) return skip("no_matching_profile");
   }
   base.profile = profile?.id;
+
+  if (scopedBrowser) {
+    if (req.spend?.mode !== "budget" || !Number.isFinite(req.spend.max_usd)) return skip("over_budget");
+    if (!Number.isFinite(connection.max_usd_month)) return skip("over_monthly_cap");
+    if (!Number.isSafeInteger(req.minutes)) return skip("session_longer_than_cap", { detail: "requires whole minutes" });
+  }
 
   if (a.surfaces && !a.surfaces.includes(surface)) return skip("allowance_does_not_cover_surface");
   if (a.manual_only) return skip("manual_only");
@@ -276,7 +287,10 @@ function evaluate(
     if (a.overage_usd_per_minute === undefined) return skip("overage_rate_unknown");
     // Without a fresh provider figure, assume the whole session may be billed.
     const billable = basis === "provider_reconciled" ? shortfall : cost;
-    usd = Math.round(billable * a.overage_usd_per_minute * 100) / 100;
+    // A shared credit balance can be consumed outside this installation.
+    // For the host-bound browser, reserve the full base time rounded up to cents.
+    usd = scopedBrowser ? Math.ceil(cost * a.overage_usd_per_minute * 100 - 1e-9) / 100
+      : Math.round(billable * a.overage_usd_per_minute * 100) / 100;
   }
   if (usd > spend.max_usd) return skip("over_budget", { usd, detail: `needs up to $${usd}` });
   if (connection.max_usd_month !== undefined && spentThisMonth(state, p.id, now) + usd > connection.max_usd_month) {
@@ -290,7 +304,7 @@ function rank(c: Candidate): number {
   return i === -1 ? TYPE_ORDER.length : i;
 }
 
-export function route(req: RouteRequest, providers: Provider[], state: State, now: Date = new Date()): Decision {
+export function route(req: RouteRequest, providers: Provider[], state: State, now: Date = new Date(), hasHyperbrowserAttempt = false): Decision {
   if (!(req.minutes > 0)) throw new Error("minutes must be greater than 0");
   if (req.parallel !== undefined && !(Number.isInteger(req.parallel) && req.parallel >= 1)) {
     throw new Error("parallel must be a whole number of at least 1");
@@ -299,7 +313,7 @@ export function route(req: RouteRequest, providers: Provider[], state: State, no
   const surface = resolveSurface(req);
   const considered: Candidate[] = [];
   for (const p of providers) {
-    p.allowances.forEach((a, i) => considered.push(evaluate(p, i, a, req, surface, state, now)));
+    p.allowances.forEach((a, i) => considered.push(evaluate(p, i, a, req, surface, state, now, hasHyperbrowserAttempt)));
   }
   const eligible = considered
     .filter((c) => c.eligible)

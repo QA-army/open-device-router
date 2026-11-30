@@ -644,6 +644,7 @@
             "agent-device",
             "appetize-cli",
             "aws-device-farm",
+            "hyperbrowser",
             "stub"
           ]
         },

@@ -8,6 +8,7 @@ import { pngSize } from "../png.js";
 
 const run = promisify(execFile);
 const API = "https://api.appetize.io";
+const MAX_USAGE_PAGES = 100;
 
 // Drives Appetize through its own CLI (@appetize/cli, Node 22+) and REST API.
 // Each session gets its own short CLI home so daemons never share state and so the daemon's Unix
@@ -408,8 +409,36 @@ async function sweep(locator: Locator, env: NodeJS.ProcessEnv): Promise<ClosureR
 
 /** Minutes Appetize reports for a month, summed over builds. GET /v1/usageSummary. */
 export async function appetizeUsage(env: NodeJS.ProcessEnv, month: string): Promise<number> {
-  const r = await api<{ data: { month: string; minutes: number }[] }>(env, `/v1/usageSummary?startMonth=${month}`);
-  return r.data.filter((d) => d.month.startsWith(month)).reduce((s, d) => s + (d.minutes ?? 0), 0);
+  const query = new URLSearchParams({ startMonth: month });
+  const cursors = new Set<string>();
+  let total = 0;
+  for (let page = 0; page < MAX_USAGE_PAGES; page++) {
+    const result = await api<{ data: { month: string; minutes: number }[]; hasMore?: boolean; nextKey?: string | null }>(
+      env,
+      `/v1/usageSummary?${query}`,
+    );
+    if (!Array.isArray(result?.data) || (result.hasMore !== undefined && typeof result.hasMore !== "boolean")) {
+      throw new Error("Appetize usage report returned a malformed page");
+    }
+    for (const row of result.data) {
+      if (typeof row?.month !== "string" || !/^\d{4}-(?:0[1-9]|1[0-2])(?:$|-\d{2}(?:$|T))/.test(row.month)
+        || !Number.isFinite(row.minutes) || row.minutes < 0) {
+        throw new Error("Appetize usage report returned a malformed usage row");
+      }
+      if (row.month.slice(0, 7) === month) total += row.minutes;
+    }
+    if (!result.hasMore && result.nextKey == null) {
+      if (!Number.isFinite(total)) throw new Error("Appetize usage report total is invalid");
+      return total;
+    }
+    const next = result.nextKey;
+    if (!result.hasMore || typeof next !== "string" || !next.trim() || cursors.has(next)) {
+      throw new Error("Appetize usage report returned a missing, malformed or repeated cursor");
+    }
+    cursors.add(next);
+    query.set("nextKey", next);
+  }
+  throw new Error("Appetize usage report exceeded the page limit");
 }
 
 export const appetizeDriver: DriverModule = { create: () => new AppetizeDriver(), sweep };

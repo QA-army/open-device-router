@@ -82,6 +82,8 @@ export interface Reconciliation {
   local_minutes: number;
   /** Account-specific Device Farm ceiling from GetAccountSettings. Older records omit it. */
   trial_total?: number;
+  /** The Appetize usage report reached its last page. Older records cannot establish this. */
+  usage_complete?: true;
 }
 
 export interface State {
@@ -273,7 +275,8 @@ export function remainingFor(
   const age = now.getTime() - readAt;
   const fresh = age >= 0 && age < DAY_MS && readAt >= window.start.getTime()
     && (!connection.reconciliation_failed_at || readAt > Date.parse(connection.reconciliation_failed_at));
-  const confirmed = rec && fresh && (provider !== "aws-device-farm" || hasAccountGrant);
+  const confirmed = rec && fresh && (provider !== "aws-device-farm" || hasAccountGrant)
+    && (provider !== "appetize" || rec.usage_complete === true);
   const basis = confirmed ? "provider_reconciled" : a.overage === "stops" || a.overage === "throttled" ? "provider_stops" : "local_estimate";
   const consumed = confirmed ? Math.max(used, rec.provider_minutes) : used;
   const remaining = expired ? 0 : Math.max(0, amount - consumed - reserved);

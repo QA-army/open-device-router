@@ -26,33 +26,33 @@ export async function reconcile(
   const month = now.toISOString().slice(0, 7);
   let providerMinutes: number;
   let trialTotal: number | undefined;
-  let period = month;
-  if (provider.id === "appetize") {
-    const { appetizeUsage } = await import("./drivers/appetize.js");
-    providerMinutes = await appetizeUsage(env, month);
-  } else if (provider.id === "aws-device-farm") {
-    const { accountTrial, createDeviceFarmCli, meteredDeviceMinutes } = await import("./drivers/aws-device-farm-api.js");
-    const api = opts.deviceFarm ?? createDeviceFarmCli(env);
-    try {
+  const period = provider.id === "aws-device-farm" ? "one_time" : month;
+  if (provider.id !== "appetize" && provider.id !== "aws-device-farm") {
+    throw Object.assign(new Error(`${provider.id} has no usage API odr can read; free-only routing treats its remaining allowance as an estimate`), {
+      code: "no_usage_api",
+    });
+  }
+  try {
+    if (provider.id === "appetize") {
+      const { appetizeUsage } = await import("./drivers/appetize.js");
+      providerMinutes = await appetizeUsage(env, month);
+    } else {
+      const { accountTrial, createDeviceFarmCli, meteredDeviceMinutes } = await import("./drivers/aws-device-farm-api.js");
+      const api = opts.deviceFarm ?? createDeviceFarmCli(env);
       const usage = await meteredDeviceMinutes(api);
       const trial = await accountTrial(api);
       trialTotal = trial.total;
       providerMinutes = Math.max(usage, trial.total - trial.remaining);
-    } catch (error) {
-      // A previous fresh reading cannot authorize a new free session after an unsuccessful refresh.
-      withLock(home, (state) => {
-        const connection = state.connections[provider.id];
-        if (connection && (!connection.reconciliation_failed_at || Date.parse(connection.reconciliation_failed_at) <= now.getTime())) {
-          connection.reconciliation_failed_at = now.toISOString();
-        }
-      });
-      throw error;
     }
-    period = "one_time";
-  } else {
-    throw Object.assign(new Error(`${provider.id} has no usage API odr can read; free-only routing treats its remaining allowance as an estimate`), {
-      code: "no_usage_api",
+  } catch (error) {
+    // A previous fresh reading cannot authorize a new free session after an unsuccessful refresh.
+    withLock(home, (state) => {
+      const connection = state.connections[provider.id];
+      if (connection && (!connection.reconciliation_failed_at || Date.parse(connection.reconciliation_failed_at) <= now.getTime())) {
+        connection.reconciliation_failed_at = now.toISOString();
+      }
     });
+    throw error;
   }
   return withLock(home, (state) => {
     const connection = state.connections[provider.id];
@@ -82,6 +82,7 @@ export async function reconcile(
       });
     }
     const rec: Reconciliation = { provider: provider.id, at: now.toISOString(), period, provider_minutes: providerMinutes, local_minutes: local,
+      ...(provider.id === "appetize" ? { usage_complete: true } : {}),
       ...(trialTotal !== undefined ? { trial_total: trialTotal } : {}) };
     if (connection.reconciliation_failed_at && Date.parse(connection.reconciliation_failed_at) <= now.getTime()) {
       delete connection.reconciliation_failed_at;
