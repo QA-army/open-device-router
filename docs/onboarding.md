@@ -14,7 +14,7 @@ Machine-readable catalog: `odr onboard --json`, or `import { onboardingCatalog, 
 6. `odr connect <id> --done`
 7. Go back to step 1.
 
-`adapter: "stub"` means the registry entry and this walk exist, and `odr run` will not start a session there. `adapter: "built"` means odr can allocate when the free-only checks pass.
+`adapter: "stub"` means the registry entry and this walk exist, and `odr run` will not start a session there. `adapter: "built"` means the SDK has a driver. Provider-specific admission applies. BrowserStack and Hyperbrowser require host-bound SDK attempts with an explicit budget.
 
 ## AWS Device Farm
 

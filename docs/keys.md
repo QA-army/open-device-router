@@ -80,7 +80,7 @@ These are in the onboarding walk (`odr onboard`). A session driver is built only
 | Azure Playwright Workspaces | stub | none listed | [sign up](https://signup.azure.com/) |
 | Browser Use Cloud | stub | none listed | https://browser-use.com |
 | Browserbase | stub | `BROWSERBASE_API_KEY` | [sign up](https://www.browserbase.com/sign-up) |
-| BrowserStack | stub | `BROWSERSTACK_USERNAME`, `BROWSERSTACK_ACCESS_KEY` | [sign up](https://www.browserstack.com/users/sign_up) |
+| BrowserStack | built | `BROWSERSTACK_USERNAME`, `BROWSERSTACK_ACCESS_KEY` | [sign up](https://www.browserstack.com/users/sign_up) |
 | Cloudflare Browser Rendering | stub | `CLOUDFLARE_API_TOKEN` | [sign up](https://dash.cloudflare.com/sign-up) |
 | Genymotion SaaS | stub | `GENYMOTION_API_TOKEN` | [sign up](https://account.geny.io/signup) |
 | Hyperbrowser | built | none listed | https://www.hyperbrowser.ai |

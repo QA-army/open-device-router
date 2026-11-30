@@ -317,6 +317,10 @@ export class OdrSession {
       const neverStarted = closure.method === "driver" && closure.status === "verified";
       usd = neverStarted ? 0 : this.#candidate.usd;
     }
+    if (this.#provider.control?.driver === "browserstack") {
+      // The subscription price is external. Retain the host-approved gross ceiling once create was attempted.
+      usd = closure.method === "driver" && closure.status === "verified" ? 0 : this.#candidate.usd;
+    }
     rc.usage = {
       minutes,
       amount,
@@ -392,7 +396,7 @@ export async function allocate(request: RouteRequest, opts: AllocateOptions = {}
 
   let decision!: Decision;
   withLock(home, (state) => {
-    decision = route(req, providers, state, new Date(), !!opts.drivers?.hyperbrowser);
+    decision = route(req, providers, state, new Date(), !!opts.drivers?.hyperbrowser, !!opts.drivers?.browserstack);
     const c = decision.chosen;
     if (!c) return;
     const now = new Date();

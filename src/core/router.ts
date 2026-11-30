@@ -187,6 +187,7 @@ function evaluate(
   state: State,
   now: Date,
   hasHyperbrowserAttempt: boolean,
+  hasBrowserStackAttempt: boolean,
 ): Candidate {
   const base: Candidate = {
     provider: p.id,
@@ -205,6 +206,11 @@ function evaluate(
   const connection = state.connections[p.id];
   if (!connection) return skip("not_connected");
   const scopedBrowser = p.control?.driver === "hyperbrowser";
+  const scopedNative = p.control?.driver === "browserstack";
+  if (scopedNative && (!hasBrowserStackAttempt || req.provider !== p.id)) {
+    return skip("no_verified_control_path", { detail: "requires a provider-pinned native attempt" });
+  }
+  if (scopedNative && a.plan !== "app-automate-funded") return skip("other_plan");
   if (scopedBrowser && !hasHyperbrowserAttempt) {
     return skip("no_verified_control_path", { detail: "requires a host-bound browser attempt" });
   }
@@ -239,7 +245,7 @@ function evaluate(
   }
   base.profile = profile?.id;
 
-  if (scopedBrowser) {
+  if (scopedBrowser || scopedNative) {
     if (req.spend?.mode !== "budget" || !Number.isFinite(req.spend.max_usd)) return skip("over_budget");
     if (!Number.isFinite(connection.max_usd_month)) return skip("over_monthly_cap");
     if (!Number.isSafeInteger(req.minutes)) return skip("session_longer_than_cap", { detail: "requires whole minutes" });
@@ -272,6 +278,17 @@ function evaluate(
 
   const spend = req.spend ?? { mode: "free-only" };
   const shortfall = Math.max(0, cost - remaining);
+  if (scopedNative) {
+    if (!req.model || !req.os || !/^\d+(?:\.\d+){0,2}$/.test(req.os)) return skip("no_matching_profile");
+    if (spend.mode !== "budget" || spend.max_usd <= 0) return skip("over_budget");
+    const cents = Math.round(spend.max_usd * 100);
+    if (!Number.isSafeInteger(cents) || cents / 100 !== spend.max_usd) return skip("over_budget");
+    const used = Math.round(spentThisMonth(state, p.id, now) * 100);
+    if (used + cents > Math.floor(connection.max_usd_month! * 100 + 1e-8)) {
+      return skip("over_monthly_cap", { usd: spend.max_usd });
+    }
+    return { ...base, usd: spend.max_usd, eligible: true };
+  }
   if (a.overage === "unknown") return skip("overage_unverified");
   if (spend.mode === "free-only") {
     if (shortfall > 0) return skip("not_enough_remaining");
@@ -304,7 +321,7 @@ function rank(c: Candidate): number {
   return i === -1 ? TYPE_ORDER.length : i;
 }
 
-export function route(req: RouteRequest, providers: Provider[], state: State, now: Date = new Date(), hasHyperbrowserAttempt = false): Decision {
+export function route(req: RouteRequest, providers: Provider[], state: State, now: Date = new Date(), hasHyperbrowserAttempt = false, hasBrowserStackAttempt = false): Decision {
   if (!(req.minutes > 0)) throw new Error("minutes must be greater than 0");
   if (req.parallel !== undefined && !(Number.isInteger(req.parallel) && req.parallel >= 1)) {
     throw new Error("parallel must be a whole number of at least 1");
@@ -313,7 +330,7 @@ export function route(req: RouteRequest, providers: Provider[], state: State, no
   const surface = resolveSurface(req);
   const considered: Candidate[] = [];
   for (const p of providers) {
-    p.allowances.forEach((a, i) => considered.push(evaluate(p, i, a, req, surface, state, now, hasHyperbrowserAttempt)));
+    p.allowances.forEach((a, i) => considered.push(evaluate(p, i, a, req, surface, state, now, hasHyperbrowserAttempt, hasBrowserStackAttempt)));
   }
   const eligible = considered
     .filter((c) => c.eligible)

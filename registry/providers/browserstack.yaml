@@ -2,7 +2,7 @@
 id: browserstack
 name: BrowserStack
 status: researched
-checked_at: '2026-11-22'
+checked_at: '2026-11-29'
 homepage: https://www.browserstack.com
 surfaces:
   - android-real
@@ -10,20 +10,15 @@ surfaces:
   - desktop-browser
   - mobile-browser
 hands:
-  kind: agent-device
-  provider_id: browserstack
+  kind: webdriver-passthrough
   surfaces:
     - android-real
     - ios-real
   env:
     - BROWSERSTACK_USERNAME
     - BROWSERSTACK_ACCESS_KEY
-  connect_args:
-    - --device <device-name>
-    - --provider-os-version <os-version>
-    - --provider-app <app>
-  source: https://agent-device.dev/docs/browserstack
-  notes: App Automate sessions over WebDriver. Built into agent-device.
+  source: https://www.browserstack.com/app-automate/capabilities
+  notes: The native SDK driver uses a scoped Appium session with an immutable uploaded app and exact device binding.
 signup:
   required: true
   url: https://www.browserstack.com/users/sign_up
@@ -89,6 +84,41 @@ allowances:
     scope: Qualifying open-source projects, by application
     source: https://www.browserstack.com/open-source
     overage: not_applicable
+  - type: monthly
+    plan: app-automate-funded
+    unit: unlimited
+    scope: Customer-funded App Automate parallel slots, with an attempt-specific spending ceiling.
+    surfaces: [android-real, ios-real]
+    max_parallel: 1
+    source: https://www.browserstack.com/docs/app-automate/api-reference/appium/plan
+    overage: unknown
+    notes: The provider reports slots, not a per-minute rate. The host must establish a funded account and reserve a finite gross cost under its contract.
+profiles:
+  - id: android-bound
+    platform: android
+    kind: real
+    model: '*'
+    os: '*'
+    evidence: vendor-documented
+    source: https://www.browserstack.com/app-automate/capabilities
+  - id: ios-bound
+    platform: ios
+    kind: real
+    model: '*'
+    os: '*'
+    evidence: vendor-documented
+    source: https://www.browserstack.com/app-automate/capabilities
+control:
+  driver: browserstack
+  inputs: [screenshot, tap, swipe]
+  screenshot: whole_session
+  build_formats: []
+  install: none
+  closure_check: provider_api
+  max_session_minutes: 120
+  evidence: vendor-documented
+  source: https://www.browserstack.com/docs/app-automate/api-reference/appium/sessions
+  notes: SDK with authenticated host transport and durable attempt ownership. Provider starts the pre-uploaded app. Hosted device qualification remains pending.
 policy:
   max_accounts_per_org: 1
   benchmark_publication: restricted
@@ -105,3 +135,6 @@ sources:
   - https://www.browserstack.com/open-source
   - https://www.browserstack.com/terms
   - https://agent-device.dev/docs/browserstack
+  - https://www.browserstack.com/app-automate/capabilities
+  - https://www.browserstack.com/docs/app-automate/api-reference/appium/plan
+  - https://www.browserstack.com/docs/app-automate/api-reference/appium/sessions

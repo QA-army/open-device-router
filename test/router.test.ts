@@ -136,11 +136,11 @@ test("open-source programs need explicit confirmation once a session driver exis
 });
 
 test("a provider with no session driver is an onboarding stub, even if its allowance would otherwise pass", () => {
-  const s = stateWith("browserstack");
-  s.connections.browserstack!.oss_program = true;
+  const s = stateWith("sauce-labs");
+  s.connections["sauce-labs"]!.oss_program = true;
   const d = route({ surface: "android-real", minutes: 5, require_control: true }, providers, s, now);
   assert.equal(d.chosen, undefined);
-  assert.equal(d.considered.find((c) => c.provider === "browserstack")?.skip, "adapter_stub");
+  assert.equal(d.considered.find((c) => c.provider === "sauce-labs")?.skip, "adapter_stub");
 });
 
 test("a narrowed connection limits surfaces", () => {

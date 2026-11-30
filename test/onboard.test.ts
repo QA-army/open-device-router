@@ -11,7 +11,7 @@ test("onboarding lists every registry provider, launch targets first, and marks 
   assert.equal(catalog.length, providers.length);
   assert.deepEqual(catalog.slice(0, 6).map((e) => e.id), ["local", "github-actions", "appetize", "revyl", "limrun", "aws-device-farm"]);
   assert.equal(catalog.find((e) => e.id === "aws-device-farm")?.adapter, "built");
-  assert.equal(catalog.find((e) => e.id === "browserstack")?.adapter, "stub");
+  assert.equal(catalog.find((e) => e.id === "browserstack")?.adapter, "built");
   assert.equal(catalog.find((e) => e.id === "kobiton")?.adapter, "stub");
   assert.equal(catalog.find((e) => e.id === "mobilerun")?.adapter, "stub");
   assert.equal(catalog.find((e) => e.id === "run-cloud")?.adapter, "stub");
