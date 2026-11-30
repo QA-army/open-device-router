@@ -8,7 +8,7 @@ import { android, ensureSimbenchAvd, findSdk, listAvds, startEmulator, waitForBo
 import { benchEnvironment, benchHarness, type BenchEnvironment } from "./env.js";
 import { isFixtureFirstFrame, isFixtureTapped } from "./frames.js";
 import { sampleDiagnostic } from "../../bench/schema/diagnostics.mjs";
-import { captureIosFrame, ios, IosBootTimeout, pickIosTarget, simbenchDevicePrefix, type CapturedFrame, type IosTarget } from "./ios.js";
+import { captureIosFrame, ios, IosBootTimeout, readScreenshot, pickIosTarget, simbenchDevicePrefix, type CapturedFrame, type IosTarget } from "./ios.js";
 import { BOOT_FRAME_TIMEOUT_MS, BOOT_TIMEOUT_MS, errorText, FRAME_TIMEOUT_MS, median, now, packageRoot, since, sleep } from "./util.js";
 
 export const SIMBENCH_SCHEMA = "simbench/v1";
@@ -123,6 +123,14 @@ export function pollIosFrame(udid: string, accept: (png: Buffer) => boolean, tim
   return pollCapturedFrame(remaining => captureIosFrame(udid, Math.min(remaining, FRAME_TIMEOUT_MS)), accept, timeoutMs);
 }
 
+function pollIosHomeFrame(udid: string): Promise<CapturedFrame> {
+  return pollCapturedFrame(
+    remaining => readScreenshot(udid, Math.min(remaining, FRAME_TIMEOUT_MS)),
+    png => frameProblem(png) === undefined,
+    BOOT_FRAME_TIMEOUT_MS,
+  );
+}
+
 /** Builds the fixture app from bench/fixtures into a temp dir; returns its path and build time. */
 export function buildFixture(platform: "ios" | "android", sdk?: AndroidSdk): { path: string; ms: number } {
   const root = packageRoot();
@@ -155,8 +163,8 @@ async function iosColdSample(target: IosTarget, app: string, index: number, labe
     s.create_step_ms = since(t0);
     await ios.bootWait(udid);
     s.boot_ms = since(t0);
-    await pollFrame(() => ios.screenshot(udid!), (png) => frameProblem(png) === undefined, BOOT_FRAME_TIMEOUT_MS);
-    s.first_screenshot_ms = since(t0);
+    const home = await pollIosHomeFrame(udid);
+    s.first_screenshot_ms = Math.round(home.at - t0);
     let t = now();
     await ios.install(udid, app);
     s.install_step_ms = since(t);
@@ -186,7 +194,7 @@ async function iosWarmSamples(target: IosTarget, app: string, count: number, log
   const out: Sample[] = [];
   try {
     await ios.bootWait(udid);
-    await pollFrame(() => ios.screenshot(udid), (png) => frameProblem(png) === undefined, BOOT_FRAME_TIMEOUT_MS);
+    await pollIosHomeFrame(udid);
     for (let i = 0; i < count; i += 1) {
       const s: Sample = { kind: "warm", index: i, ok: false, tap_to_change_ms: null };
       await ios.terminate(udid, FIXTURE_ID);
@@ -388,7 +396,8 @@ export async function runSimbench(opts: SimbenchOptions): Promise<SimbenchResult
       samples.push(...(await iosWarmSamples(t, fixture.path, opts.warm, log)));
     } catch (error) {
       // A failed warm-device setup still owes the caller its cold measurements.
-      const failure = iosFailure(error, "Warm device setup failed");
+      const diagnostic = sampleDiagnostic(error);
+      const failure = iosFailure(error, diagnostic === "Device measurement failed" ? "Warm device setup failed" : diagnostic);
       log(failure.error);
       for (let index = 0; index < opts.warm; index += 1) {
         samples.push({ kind: "warm", index, ok: false, tap_to_change_ms: null, ...failure });

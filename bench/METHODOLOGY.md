@@ -79,6 +79,8 @@ Definitions. Every time is milliseconds from the start of the sample unless the 
 | `run_to_first_frame_ms` | first screenshot where at least half of a 32x32 grid is the fixture's starting red | same | same |
 | `tap_to_change_ms` | not measured (simctl has no input) | `adb shell input tap` at the centre until the red share is below 20% | Android only |
 
+iOS timestamps the first complete PNG observed within the measurement window. The capture command has up to 10 additional seconds to exit successfully with the same bytes. Earlier runs timestamped command completion.
+
 - Fixture: the apps in `bench/fixtures/`, built from source on the machine before the first sample. Build time is recorded as `method.fixture_build_excluded_ms` and is not in any sample.
 - Cold, iOS: a new simulator per sample, deleted afterwards. Device type is the newest plain "iPhone N" for the runtime unless `--device-type` is given.
 - When the owned `simctl bootstatus -b` timer expires, the failed sample records `measurement.status: "timeout"`, phase `boot`, and the configured and elapsed milliseconds. It counts as a failure in the denominator and has no boot or fixture-frame time. Historical samples retain their original fields. The standalone CLI exits unsuccessfully when a requested cold or warm mode has no successful sample.

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { closeSync, fstatSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, watch } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -86,16 +86,8 @@ export const ios = {
   launch: (udid: string, bundleId: string) => sh("xcrun", ["simctl", "launch", udid, bundleId]),
   terminate: (udid: string, bundleId: string) => trySh("xcrun", ["simctl", "terminate", udid, bundleId]),
   uninstall: (udid: string, bundleId: string) => trySh("xcrun", ["simctl", "uninstall", udid, bundleId]),
-  async screenshot(udid: string, timeout = 60_000, signal?: AbortSignal): Promise<Buffer> {
-    const dir = mkdtempSync(join(tmpdir(), "odr-shot-"));
-    const file = join(dir, "s.png");
-    try {
-      await sh("xcrun", ["simctl", "io", udid, "screenshot", "--type=png", file], { timeout, signal });
-      return readFileSync(file);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  },
+  screenshot: async (udid: string, timeout = FRAME_TIMEOUT_MS, signal?: AbortSignal) =>
+    (await readScreenshot(udid, timeout, signal)).png,
   async teardown(udid: string): Promise<void> {
     await trySh("xcrun", ["simctl", "shutdown", udid], { timeout: 120_000 });
     await trySh("xcrun", ["simctl", "delete", udid], { timeout: 120_000 });
@@ -114,12 +106,67 @@ export interface CapturedFrame {
   at: number;
 }
 
+const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
+const PNG_END = Buffer.from("0000000049454e44ae426082", "hex");
+const SCREENSHOT_CLOSE_MS = 10_000;
+
+/** simctl may finish writing its image before its command returns. Watch only its private output. */
+function completePng(file: string): Buffer | undefined {
+  let fd: number | undefined;
+  try {
+    fd = openSync(file, "r");
+    const size = fstatSync(fd).size;
+    if (size < PNG_SIGNATURE.length + PNG_END.length) return;
+    const tail = Buffer.alloc(PNG_END.length);
+    if (readSync(fd, tail, 0, tail.length, size - tail.length) !== tail.length || !tail.equals(PNG_END)) return;
+    const png = readFileSync(fd);
+    if (png.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE) && png.subarray(-PNG_END.length).equals(PNG_END)) return png;
+  } catch {
+    // A file being created or renamed may be absent. A successful command must still yield a readable file.
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+export async function readScreenshot(udid: string, timeout: number, signal?: AbortSignal): Promise<CapturedFrame> {
+  const directory = mkdtempSync(join(tmpdir(), "odr-shot-"));
+  const file = join(directory, "s.png");
+  const deadline = performance.now() + timeout;
+  const controller = new AbortController();
+  const commandSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+  let observed: CapturedFrame | undefined;
+  const observe = () => {
+    if (observed || performance.now() > deadline) return;
+    const png = completePng(file);
+    const at = performance.now();
+    if (png && at <= deadline) observed = { png, at };
+  };
+  // A command that has delivered all its bytes can finish normally during a bounded cleanup window.
+  // Its exit must still succeed, and those same bytes must be present when it exits.
+  const timer = setTimeout(() => { if (!observed) controller.abort(); }, timeout);
+  let observer: ReturnType<typeof watch> | undefined;
+  try {
+    try {
+      observer = watch(directory, { persistent: false }, (_event, name) => { if (name === null || name === "s.png") observe(); });
+      observer.on("error", () => observer?.close());
+    } catch {
+      // Filesystems that cannot be watched still timestamp the image on successful command exit.
+    }
+    await sh("xcrun", ["simctl", "io", udid, "screenshot", "--type=png", file], {
+      timeout: timeout + SCREENSHOT_CLOSE_MS, signal: commandSignal,
+    });
+    const png = readFileSync(file);
+    return observed && observed.png.equals(png) ? observed : { png, at: performance.now() };
+  } finally {
+    clearTimeout(timer);
+    observer?.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
 /** A slow framebuffer read can still finish while a single fallback checks for a stalled transport. */
 export async function captureIosFrame(udid: string, remainingMs: number): Promise<CapturedFrame> {
-  const read = async (timeout: number, signal?: AbortSignal): Promise<CapturedFrame> => {
-    const png = await ios.screenshot(udid, timeout, signal);
-    return { png, at: performance.now() };
-  };
+  const read = (timeout: number, signal?: AbortSignal) => readScreenshot(udid, timeout, signal);
   const halfway = FRAME_TIMEOUT_MS / 2;
   if (remainingMs <= halfway) return read(remainingMs);
   const deadline = performance.now() + remainingMs;
