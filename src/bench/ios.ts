@@ -117,17 +117,14 @@ export async function retireInterruptedIosDevices(allocations: ReadonlyMap<strin
       group.every(device => typeof device?.name === "string" && typeof device.udid === "string"))) {
       throw new Error(IOS_CLEANUP_UNVERIFIED);
     }
-    return groups.flat().filter(device => {
-      if (known.has(device.udid)) return true;
-      if (!allocations.has(device.name) || allocations.get(device.name) !== undefined) return false;
-      // Only a freshly generated invocation owner can identify an allocation whose UUID was lost.
-      if (!privateOwner) throw new Error(IOS_CLEANUP_UNVERIFIED);
-      return true;
-    });
+    return groups.flat().filter(device => known.has(device.udid) ||
+      (allocations.has(device.name) && allocations.get(device.name) === undefined));
   };
   const remaining = await inventory();
   if (remaining.length) {
-    await Promise.all(remaining.map(device => deleteOwnedDevice(device.udid)));
+    // A caller-chosen name cannot identify a lost UUID. Still retire every individually known device.
+    const owned = remaining.filter(device => known.has(device.udid) || privateOwner);
+    await Promise.all(owned.map(device => deleteOwnedDevice(device.udid)));
     if ((await inventory()).length) throw new Error(IOS_CLEANUP_UNVERIFIED);
   }
 }
