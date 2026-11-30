@@ -90,17 +90,17 @@ export interface SimbenchOptions {
 
 const POLL_MS = 250;
 
-async function pollFrame(capture: () => Promise<Buffer>, accept: (png: Buffer) => boolean, timeoutMs = FRAME_TIMEOUT_MS): Promise<Buffer> {
+export async function pollFrame(capture: (remainingMs: number) => Promise<Buffer>, accept: (png: Buffer) => boolean, timeoutMs = FRAME_TIMEOUT_MS): Promise<Buffer> {
   const deadline = now() + timeoutMs;
   let last: unknown;
   while (now() < deadline) {
     try {
-      const png = await capture();
-      if (accept(png)) return png;
+      const png = await capture(Math.max(1, Math.ceil(deadline - now())));
+      if (now() <= deadline && accept(png)) return png;
     } catch (e) {
       last = e;
     }
-    await sleep(POLL_MS);
+    if (now() < deadline) await sleep(Math.min(POLL_MS, deadline - now()));
   }
   throw new Error(`frame did not appear within ${Math.round(timeoutMs / 1000)} s${last ? ` (last error: ${errorText(last)})` : ""}`);
 }
@@ -121,6 +121,11 @@ export function buildFixture(platform: "ios" | "android", sdk?: AndroidSdk): { p
 
 // ---------------------------------------------------------------- iOS
 
+function pollIosFixtureFrame(udid: string): Promise<Buffer> {
+  // A blocked simctl process should leave time for another capture within the existing first-frame budget.
+  return pollFrame(remaining => ios.screenshot(udid, Math.min(FRAME_TIMEOUT_MS / 2, remaining)), isFixtureFirstFrame);
+}
+
 async function iosColdSample(target: IosTarget, app: string, index: number, label: string): Promise<Sample> {
   const s: Sample = { kind: "cold", index, ok: false, tap_to_change_ms: null };
   let udid: string | undefined;
@@ -138,7 +143,7 @@ async function iosColdSample(target: IosTarget, app: string, index: number, labe
     t = now();
     await ios.launch(udid, FIXTURE_ID);
     s.launch_step_ms = since(t);
-    await pollFrame(() => ios.screenshot(udid!), isFixtureFirstFrame);
+    await pollIosFixtureFrame(udid);
     s.launch_to_first_frame_ms = since(t);
     s.run_to_first_frame_ms = since(t0);
     s.ok = true;
@@ -173,7 +178,7 @@ async function iosWarmSamples(target: IosTarget, app: string, count: number, log
         const t = now();
         await ios.launch(udid, FIXTURE_ID);
         s.launch_step_ms = since(t);
-        await pollFrame(() => ios.screenshot(udid), isFixtureFirstFrame);
+        await pollIosFixtureFrame(udid);
         s.launch_to_first_frame_ms = since(t);
         s.run_to_first_frame_ms = since(t0);
         s.ok = true;

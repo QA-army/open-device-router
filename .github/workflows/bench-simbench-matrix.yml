@@ -31,6 +31,8 @@ on:
       - "src/bench/**"
       - "src/cli/bench-command.ts"
       - "bench/fixtures/**"
+      - "bench/select-simulator-xcode.py"
+      - ".github/scripts/check-simbench-trial.mjs"
       - ".github/workflows/bench-simbench-matrix.yml"
 
 permissions:
@@ -41,6 +43,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  ODR_HARNESS_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
   COLD: ${{ github.event_name == 'pull_request' && '1' || github.event.inputs.cold || '3' }}
   WARM: ${{ github.event_name == 'pull_request' && '1' || github.event.inputs.warm || '3' }}
   PARALLEL: ${{ github.event_name == 'schedule' && '1,2,4' || github.event_name == 'pull_request' && '1,2' || github.event.inputs.parallel }}
@@ -60,6 +63,9 @@ jobs:
       ODR_BENCH_RUNNER_LABEL: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.ODR_HARNESS_COMMIT }}
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -85,10 +91,14 @@ jobs:
           [[ -n "$list" ]] || { echo "No available iOS runtimes"; exit 1; }
           echo "Runtimes: $list"
           echo "list=$list" >> "$GITHUB_OUTPUT"
+      - name: Confirm clean SimBench inventory
+        run: node .github/scripts/check-simbench-trial.mjs --inventory
       - name: SimBench
         env:
           RUNTIMES: ${{ steps.runtimes.outputs.list }}
         run: |
+          # Standard PR GITHUB_SHA is a generated merge commit. Record the actual checked-out source.
+          [[ "$(git rev-parse HEAD)" == "$ODR_HARNESS_COMMIT" ]] || exit 1
           status=0
           for rt in $RUNTIMES; do
             out="bench/tmp/out/simbench/ci/${ODR_BENCH_RUNNER_LABEL}/ios/${rt##*.}"
@@ -96,11 +106,31 @@ jobs:
                   --cost-rate 0.062 --cost-sku actions_macos --cost-source "$PRICING_URL")
             [ -n "$PARALLEL" ] && args+=(--parallel "$PARALLEL")
             developer_dir=$(python3 bench/select-simulator-xcode.py "$rt") || { status=1; continue; }
-            DEVELOPER_DIR="$developer_dir" npm run -s odr -- bench "${args[@]}" || status=1
+            echo "$rt uses $developer_dir"
+            # Preserve completed phases if a hosted runner cancels during its parallel ramp.
+            diagnostics="bench/tmp/diagnostics/${rt##*.}.log"
+            mkdir -p bench/tmp/diagnostics
+            set -o pipefail
+            env -u GITHUB_SHA DEVELOPER_DIR="$developer_dir" npm run -s odr -- bench "${args[@]}" | tee >(awk '
+              /^  (cold|warm) [0-9]+\/[0-9]+: failed:/ { print $1, $2, "failed"; fflush(); next }
+              /^  (cold|warm) [0-9]+\/[0-9]+: (boot |[0-9.]+ s to first frame)/ { print; fflush() }
+              /^parallel N=[0-9]+: booting [0-9]+ simulators? at once$/ { print; fflush() }
+              /^  [0-9]+\/[0-9]+ ok, median (n\/a|[0-9.]+ s), slowest (n\/a|[0-9.]+ s)$/ { print; fflush() }
+            ' > "$diagnostics") || status=1
+            node --import tsx .github/scripts/check-simbench-trial.mjs "$out" "$rt" || status=1
           done
           mkdir -p bench/tmp/cards
           find bench/tmp/out -name '*.png' -exec mv {} bench/tmp/cards/ \;
           exit $status
+      - name: Verify task simulators were removed
+        if: always() && steps.runtimes.outcome == 'success'
+        run: node .github/scripts/check-simbench-trial.mjs --inventory
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: diagnostic-phases-${{ matrix.runner }}-${{ matrix.slot }}-${{ github.run_attempt }}
+          path: bench/tmp/diagnostics/
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -122,6 +152,9 @@ jobs:
       ODR_SIMBENCH_IMAGE: system-images;android-34;google_apis;x86_64
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.ODR_HARNESS_COMMIT }}
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -143,8 +176,9 @@ jobs:
           "$sdkm" "platform-tools" "emulator" "build-tools;34.0.0" "platforms;android-34" "$ODR_SIMBENCH_IMAGE" > /dev/null
       - name: SimBench
         run: |
+          [[ "$(git rev-parse HEAD)" == "$ODR_HARNESS_COMMIT" ]] || exit 1
           status=0
-          npm run -s odr -- bench --platform android --headless --cold "$COLD" --warm "$WARM" \
+          env -u GITHUB_SHA npm run -s odr -- bench --platform android --headless --cold "$COLD" --warm "$WARM" \
             --out bench/tmp/out/simbench/ci/ubuntu-24.04/android/api34 \
             --cost-rate 0.006 --cost-sku actions_linux --cost-source "$PRICING_URL" || status=1
           mkdir -p bench/tmp/cards
