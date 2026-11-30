@@ -12,8 +12,8 @@ if [[ ${1:-} == --set ]]; then
 fi
 if [[ ${1:-} == bootstatus && ${3:-} == -b && $# == 3 ]]; then
   here=${BASH_SOURCE[0]%/*}
-  # simctl remains the timed child. Drain the side stream even if the optional observer fails.
-  exec /usr/bin/xcrun "${original[@]}" > >(/usr/bin/tee >(python3 "$here/boot.py" "$2" "${set_args[@]}"; /bin/cat >/dev/null))
+  # -d adds the active system migration to the status observations. The same simctl process owns the boot.
+  exec /usr/bin/xcrun "${original[@]}" -d > >(/usr/bin/tee >(python3 "$here/boot.py" "$2" "${set_args[@]}"; /bin/cat >/dev/null))
 fi
 # The boot observer maps only an independently matched UUID and job owner to this private directory.
 if [[ -z ${ODR_SIMBENCH_CAPTURE_MAP:-} || ! ${2:-} =~ ^[[:xdigit:]-]{36}$ ]]; then

@@ -59,7 +59,7 @@ def observe():
         target = Path(private) / sys.argv[1]
         target.mkdir(mode=0o700, exist_ok=True)
         (target / "label").write_text(label)
-    last_stage, last_elapsed = None, -30
+    last_stage, last_elapsed, last_migration = None, -30, None
     with (directory / (label + ".jsonl")).open("x") as target:
         for line in sys.stdin:
             progress = re.search(r" Status=(\d+), isTerminal=(YES|NO), Elapsed=(\d+):(\d+)(?::(\d+))?\.", line)
@@ -68,17 +68,26 @@ def observe():
             stage, terminal, *parts = progress.groups()
             reported_phase = next(sys.stdin, "").strip()
             phase = reported_phase if reported_phase in KNOWN_PHASES else "Other"
+            migration = None
+            if phase == "Waiting on Data Migration":
+                # Keep only an Apple system identifier. The remainder of the diagnostic is unstructured.
+                reason = re.match(r"Reason:Running plugin (com\.apple\.[A-Za-z0-9_.-]{1,100}) \(", next(sys.stdin, "").strip())
+                if reason:
+                    migration = reason[1]
             elapsed = 0
             for value in parts:
                 if value is not None:
                     elapsed = 60 * elapsed + int(value)
-            if stage == last_stage and elapsed < last_elapsed + 30 and terminal == "NO":
+            first_identified_migration = migration and not last_migration
+            if stage == last_stage and elapsed < last_elapsed + 30 and terminal == "NO" and not first_identified_migration:
                 continue
             entry = {"status_code": int(stage), "phase": phase, "terminal": terminal == "YES", "elapsed_s": elapsed}
+            if migration:
+                entry["system_migration"] = migration
             entry.update(resources(directory))
             target.write(json.dumps(entry, separators=(",", ":")) + "\n")
             target.flush()
-            last_stage, last_elapsed = stage, elapsed
+            last_stage, last_elapsed, last_migration = stage, elapsed, migration
 
 
 if __name__ == "__main__":
