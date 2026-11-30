@@ -8,7 +8,7 @@ import { android, ensureSimbenchAvd, findSdk, listAvds, startEmulator, waitForBo
 import { benchEnvironment, benchHarness, type BenchEnvironment } from "./env.js";
 import { isFixtureFirstFrame, isFixtureTapped } from "./frames.js";
 import { sampleDiagnostic } from "../../bench/schema/diagnostics.mjs";
-import { captureIosFrame, ios, IOS_CLEANUP_UNVERIFIED, IosBootTimeout, readScreenshot, pickIosTarget, simbenchDevicePrefix, type CapturedFrame, type IosTarget } from "./ios.js";
+import { captureIosFrame, ios, IOS_CLEANUP_UNVERIFIED, IosBootTimeout, pickIosTarget, simbenchDevicePrefix, type CapturedFrame, type IosTarget } from "./ios.js";
 import { BOOT_FRAME_TIMEOUT_MS, BOOT_TIMEOUT_MS, errorText, FRAME_TIMEOUT_MS, median, now, packageRoot, since, sleep } from "./util.js";
 
 export const SIMBENCH_SCHEMA = "simbench/v1";
@@ -94,16 +94,15 @@ export interface SimbenchOptions {
 const POLL_MS = 250;
 
 async function pollCapturedFrame(
-  capture: (remainingMs: number) => Promise<CapturedFrame>,
-  accept: (png: Buffer) => boolean,
+  capture: (remainingMs: number, deadline: number) => Promise<CapturedFrame | undefined>,
   timeoutMs: number,
 ): Promise<CapturedFrame> {
   const deadline = now() + timeoutMs;
   let last: unknown;
   while (now() < deadline) {
     try {
-      const frame = await capture(Math.max(1, Math.ceil(deadline - now())));
-      if (frame.at <= deadline && accept(frame.png)) return frame;
+      const frame = await capture(Math.max(1, Math.ceil(deadline - now())), deadline);
+      if (frame && frame.at <= deadline) return frame;
     } catch (e) {
       last = e;
     }
@@ -113,23 +112,22 @@ async function pollCapturedFrame(
 }
 
 export async function pollFrame(capture: (remainingMs: number) => Promise<Buffer>, accept: (png: Buffer) => boolean, timeoutMs = FRAME_TIMEOUT_MS): Promise<Buffer> {
-  const frame = await pollCapturedFrame(async remaining => {
+  const frame = await pollCapturedFrame(async (remaining, deadline) => {
     const png = await capture(remaining);
-    return { png, at: now() };
-  }, accept, timeoutMs);
+    const at = now();
+    if (at <= deadline && accept(png)) return { png, at };
+  }, timeoutMs);
   return frame.png;
 }
 
 export function pollIosFrame(udid: string, accept: (png: Buffer) => boolean, timeoutMs = FRAME_TIMEOUT_MS): Promise<CapturedFrame> {
-  return pollCapturedFrame(remaining => captureIosFrame(udid, Math.min(remaining, FRAME_TIMEOUT_MS)), accept, timeoutMs);
+  const fallbackAfterMs = timeoutMs > FRAME_TIMEOUT_MS ? FRAME_TIMEOUT_MS : FRAME_TIMEOUT_MS / 2;
+  return pollCapturedFrame((remaining, deadline) =>
+    captureIosFrame(udid, remaining, fallbackAfterMs, frame => frame.at <= deadline && accept(frame.png)), timeoutMs);
 }
 
 function pollIosHomeFrame(udid: string): Promise<CapturedFrame> {
-  return pollCapturedFrame(
-    remaining => readScreenshot(udid, Math.min(remaining, FRAME_TIMEOUT_MS)),
-    png => frameProblem(png) === undefined,
-    BOOT_FRAME_TIMEOUT_MS,
-  );
+  return pollIosFrame(udid, png => frameProblem(png) === undefined, BOOT_FRAME_TIMEOUT_MS);
 }
 
 /** Builds the fixture app from bench/fixtures into a temp dir; returns its path and build time. */

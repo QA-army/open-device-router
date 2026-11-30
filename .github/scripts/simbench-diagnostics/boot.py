@@ -133,6 +133,9 @@ def observe(spool, producer, udid, set_args):
             target.flush()
             last_stage, last_elapsed, last_migration = stage, elapsed, migration
     if latest is not None and Path(str(spool) + ".done").is_file():
+        # Apple timestamps its messages before writing them. This records the final write to the
+        # private command output independently of when the observer was scheduled to parse it.
+        latest["command_start_to_last_output_write_s"] = round(spool.stat().st_mtime - start, 1)
         (directory / (label + "-last.json")).write_text(json.dumps(latest) + "\n")
 
 

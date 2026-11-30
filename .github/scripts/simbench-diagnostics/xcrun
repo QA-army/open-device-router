@@ -41,9 +41,20 @@ start=$SECONDS
 /usr/bin/xcrun "${original[@]}" &
 child=$!
 trap '
+  signal_s=$((SECONDS-start))
+  at_signal=absent
+  [[ -e "$5" ]] && at_signal=empty
+  [[ -s "$5" ]] && at_signal=nonempty
   kill -TERM "$child" 2>/dev/null || true
   wait "$child" 2>/dev/null || true
-  echo "terminated $((SECONDS-start))" >> "$target/$phase.counts"
+  retired=absent
+  if [[ -s "$5" ]]; then
+    retired=unavailable
+    /bin/ln "$5" "$target/$phase-terminated-$$.png" 2>/dev/null && retired=$$
+  elif [[ -e "$5" ]]; then
+    retired=empty
+  fi
+  echo "terminated $((SECONDS-start)) $signal_s $at_signal $retired" >> "$target/$phase.counts"
   trap - TERM
   kill -TERM "$$"
 ' TERM

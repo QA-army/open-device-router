@@ -189,21 +189,38 @@ export async function readScreenshot(udid: string, timeout: number, signal?: Abo
   }
 }
 
-/** A slow framebuffer read can still finish while a single fallback checks for a stalled transport. */
-export async function captureIosFrame(udid: string, remainingMs: number): Promise<CapturedFrame> {
-  const read = (timeout: number, signal?: AbortSignal) => readScreenshot(udid, timeout, signal);
-  const halfway = FRAME_TIMEOUT_MS / 2;
-  if (remainingMs <= halfway) return read(remainingMs);
+/** Keep the primary read alive for the full observation window while recovering stalled transports. */
+export async function captureIosFrame(
+  udid: string, remainingMs: number, fallbackAfterMs = FRAME_TIMEOUT_MS / 2,
+  accept?: (frame: CapturedFrame) => boolean,
+): Promise<CapturedFrame> {
+  const read = async (timeout: number, signal?: AbortSignal) => {
+    const frame = await readScreenshot(udid, timeout, signal);
+    // A stale framebuffer must not cancel a competing read that can still return the requested frame.
+    if (accept && !accept(frame)) throw new Error("Simulator screenshot did not match the requested frame");
+    return frame;
+  };
+  if (remainingMs <= fallbackAfterMs) return read(remainingMs);
   const deadline = performance.now() + remainingMs;
   const controller = new AbortController();
   const first = read(remainingMs, controller.signal);
   const reads = [first];
   try {
-    const result = await Promise.race([first, delay(halfway, undefined, { signal: controller.signal })]);
+    const result = await Promise.race([first, delay(fallbackAfterMs, undefined, { signal: controller.signal })]);
     if (result) return result;
     const remaining = Math.ceil(deadline - performance.now());
     if (remaining <= 0) return await first;
-    reads.push(read(remaining, controller.signal));
+    // A home frame has time for two recovery reads. Post-launch capture has time for one.
+    const recover = async () => {
+      try {
+        return await read(Math.min(remaining, FRAME_TIMEOUT_MS), controller.signal);
+      } catch (error) {
+        const left = Math.ceil(deadline - performance.now());
+        if (remaining <= FRAME_TIMEOUT_MS || left <= 0 || controller.signal.aborted) throw error;
+        return read(left, controller.signal);
+      }
+    };
+    reads.push(recover());
     try {
       return await Promise.any(reads);
     } catch (error) {
