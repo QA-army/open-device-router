@@ -7,6 +7,7 @@ import { VERSION } from "../version.js";
 import { android, ensureSimbenchAvd, findSdk, listAvds, startEmulator, waitForBoot, type AndroidSdk, type RunningEmulator } from "./android.js";
 import { benchEnvironment, benchHarness, type BenchEnvironment } from "./env.js";
 import { isFixtureFirstFrame, isFixtureTapped } from "./frames.js";
+import { sampleDiagnostic } from "../../bench/schema/diagnostics.mjs";
 import { ios, pickIosTarget, simbenchDevicePrefix, type IosTarget } from "./ios.js";
 import { BOOT_FRAME_TIMEOUT_MS, errorText, FRAME_TIMEOUT_MS, median, now, packageRoot, since, sleep } from "./util.js";
 
@@ -149,7 +150,7 @@ async function iosColdSample(target: IosTarget, app: string, index: number, labe
     s.run_to_first_frame_ms = since(t0);
     s.ok = true;
   } catch (e) {
-    s.error = errorText(e);
+    s.error = sampleDiagnostic(e);
   } finally {
     if (udid) {
       const t = now();
@@ -185,7 +186,7 @@ async function iosWarmSamples(target: IosTarget, app: string, count: number, log
         s.run_to_first_frame_ms = since(t0);
         s.ok = true;
       } catch (e) {
-        s.error = errorText(e);
+        s.error = sampleDiagnostic(e);
       }
       log(`  warm ${i + 1}/${count}: ${s.ok ? `${fmt(s.run_to_first_frame_ms)} to first frame` : `failed: ${s.error}`}`);
       out.push(s);
@@ -266,7 +267,7 @@ async function androidColdSample(sdk: AndroidSdk, avd: string, wipe: boolean, ap
     s.ok = true;
     s.tap_to_change_ms = await androidTap(sdk, emu.serial, frame).catch(() => null);
   } catch (e) {
-    s.error = `${errorText(e)}${emu ? ` | emulator log tail: ${emu.log()}` : ""}`;
+    s.error = sampleDiagnostic(e);
   } finally {
     if (emu) {
       const t = now();
@@ -301,7 +302,7 @@ async function androidWarmSamples(sdk: AndroidSdk, avd: string, apk: string, cou
         s.ok = true;
         s.tap_to_change_ms = await androidTap(sdk, emu.serial, frame).catch(() => null);
       } catch (e) {
-        s.error = errorText(e);
+        s.error = sampleDiagnostic(e);
       }
       log(`  warm ${i + 1}/${count}: ${s.ok ? `${fmt(s.run_to_first_frame_ms)} to first frame, tap ${fmt(s.tap_to_change_ms ?? null)}` : `failed: ${s.error}`}`);
       out.push(s);
@@ -365,7 +366,16 @@ export async function runSimbench(opts: SimbenchOptions): Promise<SimbenchResult
       log(`  cold ${i + 1}/${opts.cold}: ${s.ok ? `boot ${fmt(s.boot_ms)}, first frame ${fmt(s.run_to_first_frame_ms)}` : `failed: ${s.error}`}`);
       samples.push(s);
     }
-    samples.push(...(await iosWarmSamples(t, fixture.path, opts.warm, log)));
+    try {
+      samples.push(...(await iosWarmSamples(t, fixture.path, opts.warm, log)));
+    } catch {
+      // A failed warm-device setup still owes the caller its cold measurements.
+      const message = "Warm device setup failed";
+      log(message);
+      for (let index = 0; index < opts.warm; index += 1) {
+        samples.push({ kind: "warm", index, ok: false, tap_to_change_ms: null, error: message });
+      }
+    }
     if (opts.parallel?.length) parallel = await iosParallel(t, fixture.path, opts.parallel, log);
   } else {
     const sdk = findSdk();
