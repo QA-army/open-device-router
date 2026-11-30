@@ -57,7 +57,7 @@ interface Fake {
   calls: string[];
   status: string;
   metered?: number;
-  devices: { arn: string; name: string; platform: string; os: string; availability: string; type: string }[];
+  devices: { arn: string; name: string; platform: string; os: string; availability: string; type: string; remoteAccessEnabled: boolean }[];
 }
 
 function fakeApi(): Fake {
@@ -66,7 +66,7 @@ function fakeApi(): Fake {
     calls,
     status: "RUNNING",
     metered: 1,
-    devices: [{ arn: "device-1", name: "Pixel", platform: "ANDROID", os: "14", availability: "AVAILABLE", type: "PHYSICAL" }],
+    devices: [{ arn: "device-1", name: "Pixel", platform: "ANDROID", os: "14", availability: "AVAILABLE", type: "PHYSICAL", remoteAccessEnabled: true }],
     api: {
       async getAccountSettings() { return { trialMinutes: { total: 1000, remaining: 1000 } }; },
       async listProjects() {
@@ -81,8 +81,9 @@ function fakeApi(): Fake {
         calls.push("createUpload");
         return { upload: { arn: "upload-1", url: `https://uploads.example/presigned?X-Amz-Signature=${SECRET}`, status: "INITIALIZED" } };
       },
-      async getUpload() {
+      async getUpload(arn) {
         calls.push("getUpload");
+        if (calls.includes(`deleteUpload:${arn}`)) throw Object.assign(new Error("not found"), { code: "provider_not_found" });
         return { upload: { arn: "upload-1", status: "SUCCEEDED" } };
       },
       async deleteUpload(arn) {
@@ -178,7 +179,7 @@ test("a mocked Device Farm session uploads, starts metered, stops, deletes, and 
   assert.equal(loadState(h).reservations[0]!.status, "closed");
 });
 
-test("a failed allocation still stops the session and deletes the upload", async () => {
+test("an unavailable physical device is refused before build upload", async () => {
   const h = homeWithReconcile();
   const fake = fakeApi();
   // No physical match. Even an otherwise matching emulator must never produce a physical receipt.
@@ -191,7 +192,8 @@ test("a failed allocation still stops the session and deletes the upload", async
     (e: SessionError) => e.receipt?.outcome === "failed",
   );
   assert.equal(fake.calls.includes("createSession:METERED:device-1:upload-1"), false);
-  assert.ok(fake.calls.includes("deleteUpload:upload-1"));
+  assert.ok(!fake.calls.includes("createUpload"));
+  assert.ok(!fake.calls.includes("deleteUpload:upload-1"));
   assert.notEqual(loadState(h).reservations[0]!.status, "active");
 });
 
@@ -221,7 +223,7 @@ test("unverified closure keeps the reservation when Device Farm never reports CO
 
 test("without an interactor the driver does not create a metered session", async () => {
   const fake = fakeApi();
-  const driver = createAwsDeviceFarmDriver({ api: fake.api, env: CREDS, sleep: async () => {}, controls: undefined });
+  const driver = createAwsDeviceFarmDriver({ api: fake.api, env: CREDS, sleep: async () => {}, controls: null });
   await assert.rejects(
     driver.allocate({
       reservation: "r_test",
@@ -331,6 +333,10 @@ test("the AWS CLI client puts no credential in the argument list", async () => {
 test("sweep stops a session left in the locator", async () => {
   const h = homeWithReconcile();
   const fake = fakeApi();
+  const project = CREDS.AWS_DEVICE_FARM_PROJECT_ARN!;
+  const session = project.replace(":project:", ":session:") + "/fixture-session";
+  const upload = project.replace(":project:", ":upload:") + "/fixture-upload";
+  fake.api.getRemoteAccessSession = async () => ({ remoteAccessSession: { arn: session, name: "owned", status: fake.status } });
   const state = loadState(h);
   state.reservations.push({
     id: "r_00000000000000cc",
@@ -345,11 +351,57 @@ test("sweep stops a session left in the locator", async () => {
     expires_at: new Date(Date.now() - 1000).toISOString(),
     owner: { pid: 999999, host: "elsewhere" },
     status: "active",
-    locator: { driver: "aws-device-farm", session_arn: "session-1", upload_arn: "upload-1", project_arn: "p" },
+    locator: { driver: "aws-device-farm", session_arn: session, session_name: "owned", upload_arn: upload, uploaded_by_odr: true, project_arn: project },
   });
   saveState(state, h);
-  const res = await sweep({ home: h, providers, drivers: { "aws-device-farm": moduleFor(fake) } });
+  const res = await sweep({ home: h, env: CREDS, providers, drivers: { "aws-device-farm": moduleFor(fake) } });
   assert.equal(res[0]!.action, "closed");
   assert.ok(fake.calls.includes("stopSession"));
-  assert.ok(fake.calls.includes("deleteUpload:upload-1"));
+  assert.ok(fake.calls.includes(`deleteUpload:${upload}`));
+});
+
+test("Device Farm does not stage a simulator or a cross-platform app for a physical iPhone", async () => {
+  const h = homeWithReconcile();
+  const fake = fakeApi();
+  await assert.rejects(allocate(
+    { surface: "ios-real", minutes: 5 },
+    { home: h, providers, drivers: { "aws-device-farm": moduleFor(fake) }, handleSignals: false,
+      build: { format: "apk", path: "/fixture/sample.apk" } },
+  ));
+  assert.deepEqual(fake.calls, []);
+});
+
+test("a borrowed native build survives normal release", async () => {
+  const h = homeWithReconcile();
+  const fake = fakeApi();
+  const s = await allocate({ surface: "android-real", minutes: 1 }, {
+    home: h, providers, drivers: { "aws-device-farm": moduleFor(fake) }, handleSignals: false,
+    build: { format: "apk", provider_build_id: "upload-1", app_id: "army.qa.fixture" },
+  });
+  const receipt = await s.release();
+  assert.equal(receipt.closure.status, "verified");
+  assert.ok(!fake.calls.some(c => c.startsWith("deleteUpload")));
+});
+
+test("an upload still present after deletion keeps cleanup unverified", async () => {
+  const h = homeWithReconcile();
+  const fake = fakeApi();
+  fake.api.getUpload = async () => ({ upload: { arn: "upload-1", status: "SUCCEEDED" } });
+  const s = await allocate({ surface: "android-real", minutes: 1 }, {
+    home: h, providers, drivers: { "aws-device-farm": moduleFor(fake) }, handleSignals: false,
+    build: { format: "apk", path: "/fixture/sample.apk", app_id: "army.qa.fixture" },
+  });
+  assert.equal((await s.release()).closure.status, "unverified");
+  assert.ok(fake.calls.includes("stopSession"));
+});
+
+test("Device Farm sweeper makes no mutation for a foreign project or different device", async () => {
+  const fake = fakeApi();
+  const project = CREDS.AWS_DEVICE_FARM_PROJECT_ARN!;
+  const session = project.replace(":project:", ":session:") + "/fixture-session";
+  for (const owner of [project.replace("11111111", "22222222"), project]) {
+    const result = await sweepDeviceFarm({ project_arn: owner, session_arn: session, device_arn: "different-device" }, CREDS, fake.api);
+    assert.equal(result.status, "unverified");
+  }
+  assert.ok(!fake.calls.some(c => c.startsWith("stop") || c.startsWith("delete")));
 });

@@ -1,3 +1,5 @@
+import { osMatches } from "../../core/router.js";
+import { attachDeviceFarmAppium, loadDeviceFarmAppium, validateNativeTarget } from "./aws-device-farm-appium.js";
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import type { Key } from "../../core/types.js";
@@ -6,14 +8,12 @@ import {
   awsCredentialGaps,
   createDeviceFarmCli,
   type DeviceFarmApi,
+  type DeviceRow,
   type RemoteSession,
 } from "./aws-device-farm-api.js";
 
-// Remote-access sessions on AWS Device Farm. Lifecycle (upload, create, stop, delete, closure,
-// metered minutes) goes through the Device Farm API. Pixel input is supplied by an interactor.
-// Without one, the driver refuses before CreateRemoteAccessSession so a metered session is not
-// started and then abandoned. Docs: https://docs.aws.amazon.com/devicefarm/latest/developerguide/remote-access.html
-// and https://docs.aws.amazon.com/devicefarm/latest/APIReference/API_CreateRemoteAccessSession.html
+// ODR owns a single Device Farm lease. WebdriverIO attaches to the managed endpoint from that lease's
+// IAM-authenticated GetRemoteAccessSession response. https://docs.aws.amazon.com/devicefarm/latest/developerguide/appium-endpoint-interaction.html
 
 export interface DeviceControls {
   screenshot(): Promise<Screenshot>;
@@ -31,15 +31,19 @@ export interface DeviceFarmDriverDeps {
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   putFile?: (url: string, file: string, contentType: string) => Promise<void>;
-  /** When omitted, the driver will not start a remote session. Tests and a future agent-device attach pass this. */
-  controls?: (session: RemoteSession) => DeviceControls;
+  /** Optional injected interactor. Explicit null disables interaction and refuses before staging. */
+  controls?: ((session: RemoteSession) => DeviceControls) | null;
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 async function putFile(url: string, file: string, contentType: string): Promise<void> {
   const body = readFileSync(file);
-  const res = await fetch(url, { method: "PUT", body, headers: { "Content-Type": contentType }, signal: AbortSignal.timeout(120_000) });
+  const target = new URL(url);
+  if (target.protocol !== "https:" || target.username || target.password || target.hash || !/(^|\.)s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com$/.test(target.hostname)) {
+    throw new Error("Device Farm did not return an HTTPS S3 upload destination");
+  }
+  const res = await fetch(target, { method: "PUT", redirect: "error", body, headers: { "Content-Type": contentType }, signal: AbortSignal.timeout(120_000) });
   if (!res.ok) throw new Error(`Device Farm upload PUT returned ${res.status}`);
 }
 
@@ -57,15 +61,34 @@ function platformFilter(platform: string): "ANDROID" | "IOS" {
   return platform === "android" ? "ANDROID" : "IOS";
 }
 
+function projectOwns(project: string, arn: string | undefined, kind: "upload" | "session"): boolean {
+  if (!/^arn:aws:devicefarm:us-west-2:\d{12}:project:[A-Za-z0-9-]+$/.test(project)) return false;
+  const prefix = project.replace(":project:", `:${kind}:`) + "/";
+  return typeof arn === "string" && arn.startsWith(prefix) && /^[A-Za-z0-9-]+$/.test(arn.slice(prefix.length));
+}
+
+async function removeOwnedUpload(api: DeviceFarmApi, arn: string): Promise<boolean> {
+  try {
+    await api.deleteUpload(arn);
+    await api.getUpload(arn);
+  } catch (error) { return (error as { code?: string }).code === "provider_not_found"; }
+  return false;
+}
+
 export function createAwsDeviceFarmDriver(deps: DeviceFarmDriverDeps = {}): Driver {
-  const env = deps.env ?? process.env;
+  let env = deps.env ?? process.env;
+  let appium: Awaited<ReturnType<typeof loadDeviceFarmAppium>> | undefined;
   const now = deps.now ?? Date.now;
   const wait = deps.sleep ?? sleep;
   const send = deps.putFile ?? putFile;
   let api = deps.api;
   let uploadArn: string | undefined;
+  let ownsUpload = false;
+  let unknownUpload = false;
+  let uncertainSession = false;
   let sessionArn: string | undefined;
   let deviceArn: string | undefined;
+  let selected: DeviceRow | undefined;
   let projectArn = "";
   let controls: DeviceControls | undefined;
   let finalSession: RemoteSession | undefined;
@@ -73,6 +96,8 @@ export function createAwsDeviceFarmDriver(deps: DeviceFarmDriverDeps = {}): Driv
   let minutes = 0;
   let released = false;
   let sawCompleted = false;
+  let uploadRemoved = true;
+  let sessionName: string | undefined;
 
   const client = (): DeviceFarmApi => {
     api ??= createDeviceFarmCli(env);
@@ -91,11 +116,51 @@ export function createAwsDeviceFarmDriver(deps: DeviceFarmDriverDeps = {}): Driv
     driver: "aws-device-farm",
     project_arn: projectArn,
     region: env.AWS_DEVICE_FARM_REGION || "us-west-2",
-    ...(uploadArn ? { upload_arn: uploadArn } : {}),
+    ...(uploadArn ? { upload_arn: uploadArn, uploaded_by_odr: ownsUpload } : {}),
+    ...(uncertainSession ? { session_pending: true } : {}),
+    ...(unknownUpload ? { upload_pending: true } : {}),
+    ...(sessionName ? { session_name: sessionName } : {}),
     ...(sessionArn ? { session_arn: sessionArn } : {}),
     ...(deviceArn ? { device_arn: deviceArn } : {}),
     ...extra,
   });
+
+  const preflight = async (ctx: AllocateContext) => {
+    env = deps.env ?? ctx.env;
+    requireCreds();
+    validateNativeTarget(ctx);
+    if (deps.controls === null) throw Object.assign(new Error("Device Farm interaction is disabled"), { code: "interaction_unavailable" });
+    if (!deps.controls) {
+      if (!/^arn:aws:devicefarm:us-west-2:\d{12}:project:[A-Za-z0-9-]+$/.test(projectArn) || (env.AWS_DEVICE_FARM_REGION && env.AWS_DEVICE_FARM_REGION !== "us-west-2")) {
+        throw new Error("Device Farm requires its scoped mobile project in us-west-2");
+      }
+      if (ctx.build && !ctx.build.app_id) throw new Error("Device Farm needs the frozen app package or bundle ID, passed as --app-id");
+      appium ??= await loadDeviceFarmAppium();
+    }
+  };
+
+  const selectDevice = async (ctx: AllocateContext): Promise<DeviceRow> => {
+    const want = platformFilter(ctx.profile.platform);
+    const model = ctx.profile.model !== "*" ? ctx.profile.model.toLowerCase() : ctx.request.model?.toLowerCase();
+    const tokens = new Set<string>();
+    let cursor: string | undefined;
+    for (let i = 0; i < 20; i++) {
+      const page = await client().listDevices({ arn: projectArn, filters: [
+        { attribute: "PLATFORM", operator: "EQUALS", values: [want] },
+        { attribute: "DEVICE_TYPE", operator: "EQUALS", values: ["PHYSICAL"] },
+        { attribute: "AVAILABILITY", operator: "IN", values: ["AVAILABLE", "HIGHLY_AVAILABLE"] },
+        { attribute: "REMOTE_ACCESS_ENABLED", operator: "EQUALS", values: ["TRUE"] },
+      ] }, cursor);
+      const device = page.devices.find(d => d.arn && d.platform === want && d.type === "PHYSICAL"
+        && (d.availability === "AVAILABLE" || d.availability === "HIGHLY_AVAILABLE") && d.remoteAccessEnabled === true
+        && (!model || (d.name ?? d.model ?? "").toLowerCase().includes(model)) && osMatches(d.os ?? "", ctx.request.os));
+      if (device) return device;
+      if (!page.nextToken || tokens.has(page.nextToken)) break;
+      tokens.add(page.nextToken);
+      cursor = page.nextToken;
+    }
+    throw new Error(`Device Farm found no available matching physical ${want} device`);
+  };
 
   const poll = async (read: () => Promise<string | undefined>, want: string, label: string): Promise<void> => {
     const deadline = now() + 180_000;
@@ -113,16 +178,23 @@ export function createAwsDeviceFarmDriver(deps: DeviceFarmDriverDeps = {}): Driv
   return {
     name: "aws-device-farm",
 
-    async prepareBuild(build) {
-      requireCreds();
+    async prepareBuild(build, ctx) {
+      await preflight(ctx);
       if (!build.path) throw new Error("Device Farm upload needs a local apk or ipa path");
+      selected = await selectDevice(ctx);
+      unknownUpload = true;
+      ctx.onLocator(locator());
       const created = await client().createUpload({
         projectArn,
         name: basename(build.path),
         type: uploadType(build.format),
         contentType: contentType(build.format),
       });
+      if (!deps.controls && !projectOwns(projectArn, created.upload?.arn, "upload")) throw new Error("Device Farm returned an upload outside the owned project");
       uploadArn = created.upload?.arn;
+      ownsUpload = true;
+      unknownUpload = !uploadArn;
+      ctx.onLocator(locator());
       if (!uploadArn || !created.upload?.url) throw new Error("Device Farm CreateUpload did not return an upload ARN and URL");
       await send(created.upload.url, build.path, contentType(build.format));
       await poll(async () => (await client().getUpload(uploadArn!)).upload?.status, "SUCCEEDED", "upload");
@@ -130,48 +202,45 @@ export function createAwsDeviceFarmDriver(deps: DeviceFarmDriverDeps = {}): Driv
     },
 
     async allocate(ctx: AllocateContext): Promise<Allocated> {
-      requireCreds();
+      await preflight(ctx);
       minutes = ctx.minutes;
       if (ctx.prepared_build) uploadArn = ctx.prepared_build;
       ctx.onLocator(locator());
-      if (!deps.controls) {
-        throw Object.assign(
-          new Error("AWS Device Farm pixel control is not wired. odr will not start a metered remote session it cannot drive. Pass an interactor in tests; live taps stay on agent-device once that attach path is confirmed."),
-          { code: "interaction_unavailable" },
-        );
+      if (uploadArn && !deps.controls) {
+        if (!projectOwns(projectArn, uploadArn, "upload")) throw new Error("Device Farm build is outside the owned project");
+        const { upload } = await client().getUpload(uploadArn);
+        if (upload?.arn !== uploadArn || upload.status !== "SUCCEEDED" || upload.type !== uploadType(ctx.build?.format ?? "")) {
+          throw new Error("Device Farm did not confirm the frozen build for the requested platform");
+        }
       }
       const want = platformFilter(ctx.profile.platform);
-      const listed = await client().listDevices({
-        arn: projectArn,
-        filters: [
-          { attribute: "PLATFORM", operator: "EQUALS", values: [want] },
-          { attribute: "DEVICE_TYPE", operator: "EQUALS", values: ["PHYSICAL"] },
-          { attribute: "AVAILABILITY", operator: "EQUALS", values: ["AVAILABLE"] },
-        ],
-      });
-      const model = ctx.profile.model !== "*" ? ctx.profile.model.toLowerCase() : ctx.request.model?.toLowerCase();
-      const device = listed.devices.find((d) => d.type === "PHYSICAL" && d.platform === want
-        && (!model || (d.name ?? d.model ?? "").toLowerCase().includes(model)));
-      if (!device?.arn) throw new Error(`no available ${want} device in the Device Farm project`);
+      const device = selected ?? await selectDevice(ctx);
       deviceArn = device.arn;
+      ctx.onLocator(locator());
+      sessionName = `odr-${ctx.reservation}`;
+      uncertainSession = true;
       ctx.onLocator(locator());
       const created = await client().createRemoteAccessSession({
         projectArn,
         deviceArn,
         ...(uploadArn ? { appArn: uploadArn } : {}),
-        name: `odr-${ctx.reservation}`,
+        name: sessionName,
         interactionMode: "INTERACTIVE",
         configuration: { billingMethod: "METERED" },
       });
+      if (!deps.controls && !projectOwns(projectArn, created.remoteAccessSession?.arn, "session")) throw new Error("Device Farm did not return the owned project session");
       sessionArn = created.remoteAccessSession?.arn;
       if (!sessionArn) throw new Error("Device Farm did not return a remote access session ARN");
+      uncertainSession = false;
       ctx.onLocator(locator());
       await poll(async () => (await client().getRemoteAccessSession(sessionArn!)).remoteAccessSession?.status, "RUNNING", "remote access session");
       const live = (await client().getRemoteAccessSession(sessionArn)).remoteAccessSession;
-      if (live.device?.arn !== deviceArn || live.device.type !== "PHYSICAL" || live.device.platform !== want) {
+      if (live.arn !== sessionArn || live.status !== "RUNNING" || live.device?.arn !== deviceArn || live.device?.type !== "PHYSICAL"
+        || live.device.os !== device.os || live.device.platform !== want || (!deps.controls && (live.name !== `odr-${ctx.reservation}` || live.billingMethod !== "METERED"
+        || (uploadArn && live.appUpload !== uploadArn)))) {
         throw new Error("Device Farm did not confirm the selected physical device for this session");
       }
-      controls = deps.controls(live);
+      controls = deps.controls ? deps.controls(live) : await attachDeviceFarmAppium(appium!, live, ctx.build?.app_id);
       startedAt = now();
       const reported = live.device;
       return {
@@ -235,7 +304,7 @@ export function createAwsDeviceFarmDriver(deps: DeviceFarmDriverDeps = {}): Driv
         const deadline = now() + 60_000;
         for (let i = 0; i < 40; i++) {
           finalSession = (await client().getRemoteAccessSession(sessionArn).catch(() => ({ remoteAccessSession: undefined }))).remoteAccessSession;
-          if (finalSession?.status === "COMPLETED") {
+          if (finalSession?.arn === sessionArn && finalSession.status === "COMPLETED") {
             sawCompleted = true;
             break;
           }
@@ -243,12 +312,15 @@ export function createAwsDeviceFarmDriver(deps: DeviceFarmDriverDeps = {}): Driv
           await wait(1_000);
         }
       }
-      if (uploadArn) await client().deleteUpload(uploadArn).catch(() => undefined);
+      if (ownsUpload && uploadArn) uploadRemoved = await removeOwnedUpload(client(), uploadArn);
     },
 
     async verifyClosed(): Promise<ClosureResult> {
+      if (unknownUpload) return { status: "unverified", method: "provider_api", detail: "Device Farm upload identity is unconfirmed" };
+      if (!uploadRemoved) return { status: "unverified", method: "provider_api", detail: "Owned upload deletion was not confirmed" };
+      if (uncertainSession) return { status: "unverified", method: "provider_api", detail: "Device Farm allocation identity is unconfirmed" };
       if (!sessionArn) return { status: "verified", method: "provider_api", detail: "no remote session was created" };
-      if (sawCompleted || finalSession?.status === "COMPLETED") {
+      if (sawCompleted) {
         return { status: "verified", method: "provider_api", detail: "GetRemoteAccessSession status COMPLETED" };
       }
       return { status: "unverified", method: "provider_api", detail: `session status ${finalSession?.status ?? "unknown"}` };
@@ -271,14 +343,28 @@ export async function sweepDeviceFarm(locator: Locator, env: NodeJS.ProcessEnv, 
   const client = api ?? createDeviceFarmCli(env);
   const sessionArn = locator.session_arn ? String(locator.session_arn) : "";
   const uploadArn = locator.upload_arn ? String(locator.upload_arn) : "";
+  const unverified = (detail: string): ClosureResult => ({ status: "unverified", method: "provider_api", detail });
+  if (locator.upload_pending && !uploadArn) return unverified("Device Farm upload identity is unconfirmed");
+  if (locator.session_pending && !sessionArn) return unverified("Device Farm allocation identity is unconfirmed");
   if (!sessionArn && !uploadArn) return { status: "verified", method: "provider_api", detail: "nothing was created" };
-  if (sessionArn) await client.stopRemoteAccessSession(sessionArn).catch(() => undefined);
-  if (uploadArn) await client.deleteUpload(uploadArn).catch(() => undefined);
-  if (!sessionArn) return { status: "verified", method: "provider_api", detail: "upload deleted; no session" };
-  const status = (await client.getRemoteAccessSession(sessionArn).catch(() => ({ remoteAccessSession: undefined }))).remoteAccessSession?.status;
-  return status === "COMPLETED"
+  const project = env.AWS_DEVICE_FARM_PROJECT_ARN;
+  if (!project || project !== locator.project_arn || (sessionArn && !projectOwns(project, sessionArn, "session"))
+    || (uploadArn && !projectOwns(project, uploadArn, "upload"))) return unverified("Device Farm project ownership is unconfirmed");
+  if (sessionArn) {
+    const previous = (await client.getRemoteAccessSession(sessionArn).catch(() => ({ remoteAccessSession: undefined }))).remoteAccessSession;
+    if (previous?.arn !== sessionArn || (!locator.session_name && !locator.device_arn)
+      || (locator.session_name && previous.name !== locator.session_name)
+      || (locator.device_arn && previous.device?.arn !== locator.device_arn)) return unverified("Device Farm session ownership is unconfirmed");
+    if (previous.status !== "COMPLETED") await client.stopRemoteAccessSession(sessionArn).catch(() => undefined);
+  }
+  if (uploadArn && locator.uploaded_by_odr === true && !(await removeOwnedUpload(client, uploadArn))) {
+    return unverified("Owned upload deletion was not confirmed");
+  }
+  if (!sessionArn) return { status: "verified", method: "provider_api", detail: "No session was created" };
+  const session = (await client.getRemoteAccessSession(sessionArn).catch(() => ({ remoteAccessSession: undefined }))).remoteAccessSession;
+  return session?.arn === sessionArn && session.status === "COMPLETED"
     ? { status: "verified", method: "provider_api", detail: "remote session completed" }
-    : { status: "unverified", method: "provider_api", detail: `session status ${status ?? "unknown"}` };
+    : unverified("Device Farm did not confirm the owned session completed");
 }
 
 export const awsDeviceFarmDriver: DriverModule = {

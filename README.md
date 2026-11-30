@@ -34,7 +34,7 @@ OpenDeviceRouter handles the part around the device:
 - **Verify closure** from the provider's own session list or the local simulator/emulator state.
 - **Receipt** for every session (`odr.receipt/v1`): route, actual device identity, timings, screenshot health, usage and closure. No credentials and no session handle in it.
 
-Device control is [agent-device](https://github.com/callstack/agent-device) (MIT) for local, GitHub runners, Limrun and Revyl, and the [Appetize CLI](https://docs.appetize.io/ai-agents/getting-started) for Appetize. AWS Device Farm remote-access sessions are created and stopped through the Device Farm API. odr does not reimplement taps or screenshots; on Device Farm it will not open a metered session until an interactor is attached.
+Device control is [agent-device](https://github.com/callstack/agent-device) (MIT) for local, GitHub runners, Limrun and Revyl, and the [Appetize CLI](https://docs.appetize.io/ai-agents/getting-started) for Appetize. AWS Device Farm remote-access sessions are created and stopped through the Device Farm API. For Device Farm, install the optional `webdriverio@^9.31.2` client. ODR attaches WebdriverIO to the managed Appium endpoint on the same remote-access session. Android uses UiAutomator2 and iOS uses XCUITest. The driver checks its prerequisites before uploading an APK or handset IPA.
 
 ## Quick start
 

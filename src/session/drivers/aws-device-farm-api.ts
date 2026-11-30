@@ -29,6 +29,7 @@ export interface RemoteSession {
   deviceMinutes?: DeviceMinutes;
   device?: Partial<DeviceRow>;
   appUpload?: string;
+  endpoints?: { remoteDriverEndpoint?: string };
 }
 
 export interface DeviceRow {
@@ -39,10 +40,12 @@ export interface DeviceRow {
   os?: string;
   model?: string;
   availability?: string;
+  remoteAccessEnabled?: boolean;
 }
 
 export interface UploadRow {
   arn: string;
+  type?: string;
   url?: string;
   status?: string;
   metadata?: string;
@@ -110,8 +113,13 @@ export function awsCredentialGaps(env: NodeJS.ProcessEnv): string[] {
 async function defaultExec(args: string[], env: NodeJS.ProcessEnv): Promise<unknown> {
   try {
     const { stdout } = await run("aws", args, { env, timeout: 120_000, maxBuffer: 8 * 1024 * 1024 });
-    return JSON.parse(stdout);
-  } catch {
+    return stdout.trim() ? JSON.parse(stdout) : {};
+  } catch (cause) {
+    // Only expose the error classification, never raw AWS CLI diagnostics or signed URLs.
+    const stderr = (cause as { stderr?: unknown }).stderr;
+    if (typeof stderr === "string" && /\((?:Resource)?NotFoundException\)/.test(stderr)) {
+      throw Object.assign(new Error("Device Farm resource does not exist"), { code: "provider_not_found" });
+    }
     const op = args[1] ?? "devicefarm";
     const error = new Error(`aws ${op} failed. Check the AWS CLI, the region, and that a credential is available. odr did not read the credential.`) as Error & { code: string };
     error.code = "provider_api";

@@ -14,10 +14,11 @@ hands:
     - AWS_DEVICE_FARM_PROJECT_ARN
   requires:
     - AWS CLI with a working credential chain
+    - WebdriverIO 9.31.2 or a compatible 9.x release for managed Appium
   source: https://docs.aws.amazon.com/devicefarm/latest/developerguide/remote-access.html
   notes: Remote-access sessions for Android and iOS. odr creates the session through the Device Farm
-    API (METERED billing) and stops it on every exit. Pixel input is not started unless an interactor
-    is attached, so a metered session is not opened and then abandoned. The project ARN is not a
+    API (METERED billing) and stops it on every exit. WebdriverIO attaches to the managed Appium
+    endpoint for the running session. The project ARN is not a
     secret; credential values stay in the AWS credential chain.
 signup:
   required: true
@@ -156,5 +157,5 @@ control:
   source: https://docs.aws.amazon.com/devicefarm/latest/developerguide/remote-access.html
   notes: Upload the apk or ipa, create a metered remote-access session, stop it, and delete the upload.
     Closure is GetRemoteAccessSession status COMPLETED. Free-only routing runs only after a fresh
-    `odr reconcile aws-device-farm`. Pixel control is refused until an interactor is attached, so
-    odr does not open a metered session it cannot drive. Live AWS was not called from CI.
+    `odr reconcile aws-device-farm`. The optional WebdriverIO client is required before staging a
+    build. Independent session closure uses GetRemoteAccessSession. ODR deletes only its own uploads.
