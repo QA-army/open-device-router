@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import type { Key } from "../../core/types.js";
 import type { AllocateContext, Allocated, BuildSource, ClosureResult, Driver, DriverModule, LocalAgentDeviceBinding, Locator, Point, Screenshot } from "../types.js";
@@ -140,8 +141,9 @@ class AgentDeviceDriver implements Driver {
       ...(control.lease_provider ? { lease_provider: control.lease_provider } : {}),
     });
     this.#bootPending = false;
-    const devices: any[] = await this.#client.devices.list({ ...this.#ov, platform: this.#platform }).catch(() => []);
-    const d = devices.find((x) => x.id === boot.id);
+    const d = pinned && this.#platform === "ios"
+      ? (boot.id === pinned.id && this.#bootedByUs ? await this.#confirmBootedIosDevice(pinned.id) : undefined)
+      : (await this.#devices()).find(device => device.id === boot.id);
     if (pinned) {
       const correctDevice = this.#platform === "ios" ? boot.id === pinned.id : await androidAvdName(boot.id) === pinned.name;
       if (!correctDevice || !this.#bootedByUs || !d?.booted) throw new Error("The selected local device could not be confirmed.");
@@ -162,6 +164,22 @@ class AgentDeviceDriver implements Driver {
     };
   }
 
+  async #devices(signal?: AbortSignal): Promise<any[]> {
+    return this.#client.devices.list({ ...this.#ov, platform: this.#platform, ...(signal ? { signal } : {}) }).catch(() => []);
+  }
+
+  async #confirmBootedIosDevice(udid: string): Promise<any | undefined> {
+    const owner = this.#localOwner;
+    if (!owner) return undefined;
+    const signal = AbortSignal.timeout(20_000);
+    while (!signal.aborted && ownsLocalDevice(owner.key, owner.reservation)) {
+      const device = (await this.#devices(signal)).find(item => item.id === udid && item.kind === "simulator" && item.booted === true);
+      if (device && !signal.aborted && ownsLocalDevice(owner.key, owner.reservation)) return device;
+      await delay(250, undefined, { signal }).catch(() => undefined);
+    }
+    return undefined;
+  }
+
   async #selectStoppedDevice(wanted: string | undefined): Promise<{ id: string; name: string }> {
     if (!wanted) throw new Error("An exact local device is required.");
     const devices: any[] = await this.#client.devices.list({ ...this.#ov, platform: this.#platform });
@@ -175,6 +193,8 @@ class AgentDeviceDriver implements Driver {
   }
 
   localAgentDeviceBinding(): LocalAgentDeviceBinding | undefined {
+    const owner = this.#localOwner;
+    if (this.#platform === "ios" && (!owner || !ownsLocalDevice(owner.key, owner.reservation))) return undefined;
     return this.#released || !this.#binding ? undefined : structuredClone(this.#binding);
   }
 
