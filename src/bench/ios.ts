@@ -42,6 +42,15 @@ export async function pickIosTarget(want: { runtime?: string; deviceType?: strin
   return { runtime: { identifier: runtime.identifier, version: runtime.version, buildversion: runtime.buildversion, name: runtime.name }, type: { identifier: type.identifier, name: type.name } };
 }
 
+/** Hosted trials allocate under a per-job UUID so cancellation can recover only that trial's devices. */
+export function simbenchDevicePrefix(owner: string | undefined): string {
+  if (owner === undefined) return "odr-simbench-";
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(owner)) {
+    throw new Error("Invalid SimBench job owner");
+  }
+  return `odr-simbench-${owner}-`;
+}
+
 export const ios = {
   create: (name: string, t: IosTarget) => sh("xcrun", ["simctl", "create", name, t.type.identifier, t.runtime.identifier]),
   /** Boots if needed and returns once the system reports boot complete. */
@@ -50,11 +59,11 @@ export const ios = {
   launch: (udid: string, bundleId: string) => sh("xcrun", ["simctl", "launch", udid, bundleId]),
   terminate: (udid: string, bundleId: string) => trySh("xcrun", ["simctl", "terminate", udid, bundleId]),
   uninstall: (udid: string, bundleId: string) => trySh("xcrun", ["simctl", "uninstall", udid, bundleId]),
-  async screenshot(udid: string): Promise<Buffer> {
+  async screenshot(udid: string, timeout = 60_000): Promise<Buffer> {
     const dir = mkdtempSync(join(tmpdir(), "odr-shot-"));
     const file = join(dir, "s.png");
     try {
-      await sh("xcrun", ["simctl", "io", udid, "screenshot", "--type=png", file], { timeout: 60_000 });
+      await sh("xcrun", ["simctl", "io", udid, "screenshot", "--type=png", file], { timeout });
       return readFileSync(file);
     } finally {
       rmSync(dir, { recursive: true, force: true });
