@@ -60,8 +60,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON(inputs.runtime_cache_probe && '["macos-26-intel"]' || '["macos-15","macos-26","macos-26-intel"]') }}
-        slot: ${{ fromJSON(inputs.runtime_cache_probe && '["newest"]' || '["newest","previous"]') }}
+        runner: ["macos-15","macos-26","macos-26-intel"]
+        slot: ["previous"]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     env:
@@ -112,6 +112,16 @@ jobs:
           echo "ODR_SIMBENCH_CAPTURE_MAP=$capture_map" >> "$GITHUB_ENV"
           echo "$GITHUB_WORKSPACE/.github/scripts/simbench-diagnostics" >> "$GITHUB_PATH"
           echo "ODR_SIMBENCH_DIAGNOSTICS=$GITHUB_WORKSPACE/bench/tmp/diagnostics/boot" >> "$GITHUB_ENV"
+      - name: Sample host processes (diagnostic branch only)
+        run: |
+          mkdir -p bench/tmp/diagnostics
+          nohup bash -c 'while true; do
+            echo "=== $(date -u +%H:%M:%S) $(sysctl -n vm.loadavg)"
+            ps -Aceo pcpu=,rss=,comm= | sort -rn | head -15
+            vm_stat | grep -E "Pages free|Swapouts|Pages occupied by compressor"
+            sleep 5
+          done' > bench/tmp/diagnostics/host-ps.log 2>&1 &
+          sw_vers; sysctl -n hw.ncpu hw.memsize; mdutil -as 2>&1 | head -5 || true
       - name: SimBench
         env:
           RUNTIMES: ${{ steps.runtimes.outputs.list }}
