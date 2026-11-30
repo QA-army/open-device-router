@@ -64,7 +64,8 @@ function platformFilter(platform: string): "ANDROID" | "IOS" {
 function projectOwns(project: string, arn: string | undefined, kind: "upload" | "session"): boolean {
   if (!/^arn:aws:devicefarm:us-west-2:\d{12}:project:[A-Za-z0-9-]+$/.test(project)) return false;
   const prefix = project.replace(":project:", `:${kind}:`) + "/";
-  return typeof arn === "string" && arn.startsWith(prefix) && /^[A-Za-z0-9-]+$/.test(arn.slice(prefix.length));
+  const suffix = kind === "session" ? /^[A-Za-z0-9-]+(?:\/[0-9]+)?$/ : /^[A-Za-z0-9-]+$/;
+  return typeof arn === "string" && arn.startsWith(prefix) && suffix.test(arn.slice(prefix.length));
 }
 
 async function removeOwnedUpload(api: DeviceFarmApi, arn: string): Promise<boolean> {
@@ -144,33 +145,37 @@ export function createAwsDeviceFarmDriver(deps: DeviceFarmDriverDeps = {}): Driv
     const model = ctx.profile.model !== "*" ? ctx.profile.model.toLowerCase() : ctx.request.model?.toLowerCase();
     const tokens = new Set<string>();
     let cursor: string | undefined;
+    let partialMatch: DeviceRow | undefined;
     for (let i = 0; i < 20; i++) {
       const page = await client().listDevices({ arn: projectArn, filters: [
         { attribute: "PLATFORM", operator: "EQUALS", values: [want] },
         { attribute: "DEVICE_TYPE", operator: "EQUALS", values: ["PHYSICAL"] },
-        { attribute: "AVAILABILITY", operator: "IN", values: ["AVAILABLE", "HIGHLY_AVAILABLE"] },
+        { attribute: "AVAILABILITY", operator: "EQUALS", values: ["AVAILABLE"] },
         { attribute: "REMOTE_ACCESS_ENABLED", operator: "EQUALS", values: ["TRUE"] },
       ] }, cursor);
-      const device = page.devices.find(d => d.arn && d.platform === want && d.type === "PHYSICAL"
+      const matching = page.devices.filter(d => d.arn && d.platform === want && d.type === "PHYSICAL"
         && (d.availability === "AVAILABLE" || d.availability === "HIGHLY_AVAILABLE") && d.remoteAccessEnabled === true
         && (!model || (d.name ?? d.model ?? "").toLowerCase().includes(model)) && osMatches(d.os ?? "", ctx.request.os));
-      if (device) return device;
+      const exact = matching.find(d => !model || (d.name ?? d.model ?? "").toLowerCase() === model);
+      if (exact) return exact;
+      partialMatch ??= matching[0];
       if (!page.nextToken || tokens.has(page.nextToken)) break;
       tokens.add(page.nextToken);
       cursor = page.nextToken;
     }
+    if (partialMatch) return partialMatch;
     throw new Error(`Device Farm found no available matching physical ${want} device`);
   };
 
   const poll = async (read: () => Promise<string | undefined>, want: string, label: string): Promise<void> => {
     const deadline = now() + 180_000;
     let status: string | undefined;
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 73; i++) {
       status = await read();
       if (status === want) return;
       if (status === "FAILED" || status === "ERRORED") throw new Error(`${label} ${status}`);
       if (now() > deadline) break;
-      await wait(1_000);
+      await wait(2_500);
     }
     throw new Error(`${label} did not reach ${want} (last status ${status ?? "unknown"})`);
   };
