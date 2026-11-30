@@ -1,15 +1,18 @@
-# AGENTS.md
+# AGENTS.md — `QA-army/open-device-router`
 
-Instructions for coding agents working in this repository.
+Instructions for coding agents working in this repository (built by [Perirun](https://perirun.com) and maintained by [QA.army](https://www.qa.army)). Read [SOUL.md](SOUL.md) first.
 
-## Scope
+## Scope and ecosystem boundary
 
-OpenDeviceRouter decides where a browser or mobile session runs and owns its lifecycle: reserve, allocate, install, launch, first frame, heartbeat, release, verify closure, receipt. It holds a provider registry, a deterministic router, a locked local ledger, thin drivers over agent-device and the Appetize CLI, a Node SDK, and a benchmark harness. It does not implement device control, host devices, or judge test results. Keep changes inside that scope.
+OpenDeviceRouter (`odr`) decides where a browser or mobile session runs and owns its lifecycle: reserve, allocate, install, launch, first frame, heartbeat, release, verify closure, receipt (`odr.receipt/v1`). It holds a provider registry, a deterministic router, a locked local ledger, thin drivers over `agent-device` and the Appetize CLI, a Node SDK (including `opendevicerouter/midscene`), and a benchmark harness.
+
+It stands alone at [opendevicerouter.com](https://opendevicerouter.com) and serves as the first-class Rung 0 device-session layer inside [`QA-army/qa.army`](https://github.com/QA-army/qa.army). It does **not** implement raw device control, host devices, store test memory, or judge test results — keep all changes strictly inside session routing, lifecycle, registry facts, and closure verification.
 
 ## Sources of truth
 
 | Fact | File |
 | --- | --- |
+| Mission and judgment policy | `SOUL.md` |
 | Provider facts | `registry/providers/<id>.yaml` |
 | Entry shape | `schema/provider.schema.json` |
 | Rules the schema cannot express | `src/registry/load.ts` |
@@ -37,15 +40,15 @@ npm run odr -- help
 ## Rules
 
 1. **Every provider fact needs a first-party source.** A pricing, docs, or terms page on the vendor's own domain. Set `checked_at` to the date you read it. If the page does not say, write `unknown`. Do not infer.
-2. **Never write a number you did not get from a run.** `bench/RESULTS.md` and `docs/free-tiers.md` are generated. Do not edit them. Do not create or edit files in `bench/results/`; only the benchmark workflow writes there.
+2. **Never write a number you did not get from a run.** `bench/RESULTS.md`, the `<!-- MEASURED:START --> ... <!-- MEASURED:END -->` block in `README.md`, and `docs/free-tiers.md` are generated. Do not hand-edit them. Do not create or edit files in `bench/results/`; only the benchmark workflow writes there.
 3. **Never automate account creation.** No code that submits signup forms, accepts terms, solves captchas, enters phone or card details, creates more than one account per provider, or uses disposable identities.
-4. **Never handle secret values.** Check that an environment variable is set. Do not read, log, store, or transmit its value. No credentials in the repository, fixtures, or logs.
+4. **Never handle secret values.** Check that an environment variable is set. Do not read, log, store, or transmit its value. No credentials, internal workstation paths, or private identifiers in the repository, fixtures, or logs.
 5. **Free-only by default.** The router refuses when free capacity is gone or when it cannot verify that a session will not bill. Paid capacity is used only under an explicit `--budget-usd` / `spend: {mode: "budget"}` and the connection's `max_usd_month`. Do not add fallbacks that spend money outside that.
 6. **Limits stay deterministic.** Quotas, session caps, spend limits, and capability checks are plain code with tests. No model calls in `src/core/`.
-7. **Keep drivers thin.** Device actions belong to agent-device or the provider CLI. A driver maps the session interface onto them and verifies closure; it does not implement input or capture itself.
-10. **Always release.** Any code path that allocates must release in `finally` or through `withSession`. Tests for a new driver include failure, cancel and unverified-closure cases (`test/session.test.ts`).
-8. **Say what is built.** If you add something, move it from proposed to built in `README.md` and `ROADMAP.md` in the same change. Do not describe proposed work as working.
-9. **Plain claims.** No comparisons between providers without committed result files. No "fastest", "zero flake", or coverage claims.
+7. **Keep drivers thin.** Device actions belong to `agent-device` or the provider CLI. A driver maps the session interface onto them and verifies closure; it does not implement input or capture itself.
+8. **Always release.** Any code path that allocates must release in `finally` or through `withSession`. Tests for a new driver include failure, cancel, and unverified-closure cases (`test/session.test.ts`).
+9. **Say what is built.** If you add something, move it from proposed to built in `README.md` and `ROADMAP.md` in the same change. Do not describe proposed work as working.
+10. **Plain claims.** No comparisons between providers without committed result files. No "fastest", "zero flake", or coverage claims.
 
 ## Changing a provider entry
 
@@ -60,12 +63,12 @@ Add a test in `test/router.test.ts` for the new behavior, including the case whe
 
 ## Stop and ask a maintainer before
 
-- Adding a dependency.
-- Changing `schema/provider.schema.json` in a way that invalidates existing entries.
+- Adding a dependency (any approved dependency must use a permissive MIT-compatible license).
+- Changing `schema/provider.schema.json` or `schema/receipt.schema.json` in a way that invalidates existing entries or downstream `QA-army/qa.army` consumers.
 - Publishing benchmark numbers for a provider whose `policy.benchmark_publication` is not `allowed_with_replication`.
 - Anything that sends data off the user's machine.
 - Publishing a package, cutting a release, or changing the license.
 
 ## Done means
 
-`npm run check` passes, generated pages are regenerated, the README table is still accurate, and the pull request lists evidence for each changed fact.
+`npm run check` passes, generated pages match, the README table is accurate, and the pull request lists evidence for each changed fact.
