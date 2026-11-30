@@ -175,6 +175,16 @@ runs:
           ARGS+=(--apk "$ODR_APP" --headless)
           [ "$TAP" = "false" ] && ARGS+=(--no-tap)
         fi
+        if [ -n "${ODR_SCREENSHOT_HEAD:-}" ]; then
+          observed=$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD) || exit 1
+          if [ "$observed" != "$ODR_SCREENSHOT_HEAD" ]; then
+            echo "::error::The screenshot checkout differs from the requested revision."
+            exit 1
+          fi
+          # GitHub supplies a synthetic merge SHA for a pull_request event.
+          unset GITHUB_SHA
+          export ODR_HARNESS_COMMIT="$observed"
+        fi
         ODR_HOME="$RUNNER_TEMP/odr-home" node "$ODR" "${ARGS[@]}"
         CODE=$?
         echo "dir=$OUT" >> "$GITHUB_OUTPUT"

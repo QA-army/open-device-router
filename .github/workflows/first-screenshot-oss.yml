@@ -16,6 +16,9 @@ concurrency:
   group: first-screenshot-oss-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  ODR_SCREENSHOT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+
 jobs:
   ios:
     name: ios (${{ matrix.app.name }})
@@ -30,6 +33,9 @@ jobs:
           # IceCubesApp removed 2026-11-22: upstream main fails to compile on the runner Xcode (ToolbarTab.swift:82 key path), not an ODR failure.
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.ODR_SCREENSHOT_HEAD }}
+          persist-credentials: false
       - uses: actions/checkout@v7
         with:
           repository: ${{ matrix.app.repo }}
@@ -48,4 +54,7 @@ jobs:
           skip-macro-validation: ${{ matrix.app.skip_macros }}
           comment: "false"
           artifact-name: odr-first-screenshot-${{ matrix.app.name }}
-      - run: echo "${{ matrix.app.name }} ok=${{ steps.shot.outputs.ok }} launch_ms=${{ steps.shot.outputs.launch-to-first-frame-ms }}"
+      - name: Require a captured app frame
+        env:
+          SHOT_OK: ${{ steps.shot.outputs.ok }}
+        run: test "$SHOT_OK" = true

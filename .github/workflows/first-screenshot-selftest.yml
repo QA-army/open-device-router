@@ -18,12 +18,18 @@ concurrency:
   group: first-screenshot-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  ODR_SCREENSHOT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+
 jobs:
   ios:
     runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.ODR_SCREENSHOT_HEAD }}
+          persist-credentials: false
       - name: Build the fixture app
         run: echo "APP=$(bash bench/fixtures/ios/build.sh "$RUNNER_TEMP/fixture" | tail -1)" >> "$GITHUB_ENV"
       - id: shot
@@ -40,6 +46,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.ODR_SCREENSHOT_HEAD }}
+          persist-credentials: false
       - name: Build the fixture app
         run: echo "APK=$(bash bench/fixtures/android/build.sh "$RUNNER_TEMP/fixture" | tail -1)" >> "$GITHUB_ENV"
       - id: shot
