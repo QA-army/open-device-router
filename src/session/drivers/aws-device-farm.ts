@@ -40,7 +40,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 async function putFile(url: string, file: string, contentType: string): Promise<void> {
   const body = readFileSync(file);
   const target = new URL(url);
-  if (target.protocol !== "https:" || target.username || target.password || target.hash || !/(^|\.)s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com$/.test(target.hostname)) {
+  if (target.protocol !== "https:" || target.username || target.password || target.hash || !/(^|\.)s3(?:\.dualstack\.[a-z0-9-]+|[.-][a-z0-9-]+)?\.amazonaws\.com$/.test(target.hostname)) {
     throw new Error("Device Farm did not return an HTTPS S3 upload destination");
   }
   const res = await fetch(target, { method: "PUT", redirect: "error", body, headers: { "Content-Type": contentType }, signal: AbortSignal.timeout(120_000) });
