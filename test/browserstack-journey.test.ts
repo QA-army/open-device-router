@@ -41,6 +41,7 @@ function journey(t: { after(fn: () => void): unknown }) {
     slot: true,
     providerLost: false,
     foreign: false,
+    journalUnavailable: false,
     endConfirmed: true,
     readable: true,
     stopped: false,
@@ -66,6 +67,7 @@ function journey(t: { after(fn: () => void): unknown }) {
       owned = session;
     },
     async lookup(id) {
+      if (log.journalUnavailable) throw new Error("private-journal-detail");
       return id === reservation && owned
         ? {
             tenant: this.tenant,
@@ -80,6 +82,7 @@ function journey(t: { after(fn: () => void): unknown }) {
   const driver = createBrowserStackDriver(attempt, {
     async remote(options) {
       assert.equal(options.connectionRetryCount, 0);
+      assert.equal((options.transformRequest as (req: RequestInit) => RequestInit)({}).redirect, "error");
       assert.equal((options.capabilities as Record<string, unknown>)["appium:app"], attempt.app);
       log.created++;
       if (log.providerLost) throw new Error("private-provider-response");
@@ -148,6 +151,10 @@ test("a bounded native Run drives its uploaded app and verifies exact session cl
   assert.equal(log.created, 0);
   log.slot = true;
   const session = await allocate(request, opts);
+  log.journalUnavailable = true;
+  await assert.rejects(session.screenshot(), /BrowserStack lease unavailable/);
+  assert.equal(log.touched, 0);
+  log.journalUnavailable = false;
   const shot = await session.screenshot();
   assert.equal(shot.width, 40);
   await session.tap(8, 12);

@@ -259,7 +259,7 @@ export function createBrowserStackDriver(
           !client ||
           !reservation ||
           Date.now() >= until ||
-          !bindingMatches(await attempt.lookup(reservation), reservation, expected)
+          !bindingMatches(await attempt.lookup(reservation).catch(() => undefined), reservation, expected)
         )
           throw new Error("BrowserStack lease unavailable.");
         return client;
@@ -343,6 +343,7 @@ export function createBrowserStackDriver(
               logLevel: "silent",
               connectionRetryCount: 0,
               connectionRetryTimeout: 30000,
+              transformRequest: (request: RequestInit) => ({ ...request, redirect: "error" }),
               capabilities: {
                 platformName: platform === "ios" ? "iOS" : "Android",
                 "appium:automationName": platform === "ios" ? "XCUITest" : "UiAutomator2",
