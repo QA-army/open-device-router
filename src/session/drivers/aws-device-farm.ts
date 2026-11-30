@@ -153,7 +153,8 @@ export function createAwsDeviceFarmDriver(deps: DeviceFarmDriverDeps = {}): Driv
         { attribute: "AVAILABILITY", operator: "EQUALS", values: ["AVAILABLE"] },
         { attribute: "REMOTE_ACCESS_ENABLED", operator: "EQUALS", values: ["TRUE"] },
       ] }, cursor);
-      const matching = page.devices.filter(d => d.arn && d.platform === want && d.type === "PHYSICAL"
+      // The documented DEVICE_TYPE filter establishes physical inventory even when the returned row omits type.
+      const matching = page.devices.filter(d => d.arn && d.platform === want && (!d.type || d.type === "PHYSICAL")
         && (d.availability === "AVAILABLE" || d.availability === "HIGHLY_AVAILABLE") && d.remoteAccessEnabled === true
         && (!model || (d.name ?? d.model ?? "").toLowerCase().includes(model)) && osMatches(d.os ?? "", ctx.request.os));
       const exact = matching.find(d => !model || (d.name ?? d.model ?? "").toLowerCase() === model);
@@ -240,7 +241,7 @@ export function createAwsDeviceFarmDriver(deps: DeviceFarmDriverDeps = {}): Driv
       ctx.onLocator(locator());
       await poll(async () => (await client().getRemoteAccessSession(sessionArn!)).remoteAccessSession?.status, "RUNNING", "remote access session");
       const live = (await client().getRemoteAccessSession(sessionArn)).remoteAccessSession;
-      if (live.arn !== sessionArn || live.status !== "RUNNING" || live.device?.arn !== deviceArn || live.device?.type !== "PHYSICAL"
+      if (live.arn !== sessionArn || live.status !== "RUNNING" || live.device?.arn !== deviceArn || (live.device.type !== undefined && live.device.type !== "PHYSICAL")
         || live.device.os !== device.os || live.device.platform !== want || (!deps.controls && (live.name !== `odr-${ctx.reservation}` || live.billingMethod !== "METERED"
         || (uploadArn && live.appUpload !== uploadArn)))) {
         throw new Error("Device Farm did not confirm the selected physical device for this session");
