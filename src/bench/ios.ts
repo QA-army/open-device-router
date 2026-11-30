@@ -12,6 +12,32 @@ export interface IosTarget {
   type: { identifier: string; name: string };
 }
 
+export class IosBootTimeout extends Error {
+  constructor(readonly limitMs: number, readonly elapsedMs: number) {
+    super(`Simulator boot timed out after ${Math.round(limitMs / 1000)} s`);
+  }
+}
+
+async function bootWait(udid: string, timeoutMs = BOOT_TIMEOUT_MS): Promise<void> {
+  const start = performance.now();
+  const controller = new AbortController();
+  const expire = () => {
+    const elapsed = Math.floor(performance.now() - start);
+    if (elapsed < timeoutMs) timer = setTimeout(expire, timeoutMs - elapsed);
+    else controller.abort(new IosBootTimeout(timeoutMs, elapsed));
+  };
+  let timer = setTimeout(expire, timeoutMs);
+  try {
+    await sh("xcrun", ["simctl", "bootstatus", udid, "-b"], { timeout: 0, signal: controller.signal });
+  } catch (error) {
+    const reason = controller.signal.reason;
+    if (reason instanceof IosBootTimeout && error instanceof Error && error.cause === reason) throw reason;
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 interface SimRuntime {
   identifier: string;
   version: string;
@@ -55,7 +81,7 @@ export function simbenchDevicePrefix(owner: string | undefined): string {
 export const ios = {
   create: (name: string, t: IosTarget) => sh("xcrun", ["simctl", "create", name, t.type.identifier, t.runtime.identifier]),
   /** Boots if needed and returns once the system reports boot complete. */
-  bootWait: (udid: string, timeoutMs = BOOT_TIMEOUT_MS) => sh("xcrun", ["simctl", "bootstatus", udid, "-b"], { timeout: timeoutMs }),
+  bootWait,
   install: (udid: string, app: string) => sh("xcrun", ["simctl", "install", udid, app]),
   launch: (udid: string, bundleId: string) => sh("xcrun", ["simctl", "launch", udid, bundleId]),
   terminate: (udid: string, bundleId: string) => trySh("xcrun", ["simctl", "terminate", udid, bundleId]),

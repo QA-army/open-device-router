@@ -116,6 +116,7 @@ jobs:
         env:
           RUNTIMES: ${{ steps.runtimes.outputs.list }}
           RUNTIME_CACHE_PROBE: ${{ inputs.runtime_cache_probe }}
+          ODR_HOST_ENVIRONMENT: ${{ runner.environment }}
         run: |
           # Standard PR GITHUB_SHA is a generated merge commit. Record the actual checked-out source.
           [[ "$(git rev-parse HEAD)" == "$ODR_HARNESS_COMMIT" ]] || exit 1
@@ -134,13 +135,12 @@ jobs:
             diagnostics="bench/tmp/diagnostics/${rt##*.}.log"
             mkdir -p bench/tmp/diagnostics
             set -o pipefail
-            env -u GITHUB_SHA DEVELOPER_DIR="$developer_dir" npm run -s odr -- bench "${args[@]}" | tee >(awk '
+            env -u GITHUB_SHA DEVELOPER_DIR="$developer_dir" node --import tsx .github/scripts/check-simbench-trial.mjs --collect "$out" "$rt" "${args[@]}" | tee >(awk '
               /^  (cold|warm) [0-9]+\/[0-9]+: failed:/ { print $1, $2, "failed"; fflush(); next }
               /^  (cold|warm) [0-9]+\/[0-9]+: (boot |[0-9.]+ s to first frame)/ { print; fflush() }
               /^parallel N=[0-9]+: booting [0-9]+ simulators? at once$/ { print; fflush() }
               /^  [0-9]+\/[0-9]+ ok, median (n\/a|[0-9.]+ s), slowest (n\/a|[0-9.]+ s)$/ { print; fflush() }
             ' > "$diagnostics") || status=1
-            node --import tsx .github/scripts/check-simbench-trial.mjs "$out" "$rt" || status=1
           done
           mkdir -p bench/tmp/cards
           find bench/tmp/out -name '*.png' -exec mv {} bench/tmp/cards/ \;

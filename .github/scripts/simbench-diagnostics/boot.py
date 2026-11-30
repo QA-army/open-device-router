@@ -92,6 +92,8 @@ def observe(spool, udid, set_args):
         target.mkdir(mode=0o700, exist_ok=True)
         (target / "label").write_text(label)
     last_stage, last_elapsed, last_migration = None, -30, None
+    latest = None
+    start = spool.stat().st_birthtime
     with (directory / (label + ".jsonl")).open("x") as target:
         lines = spool_lines(spool)
         for line in lines:
@@ -111,21 +113,24 @@ def observe(spool, udid, set_args):
             for value in parts:
                 if value is not None:
                     elapsed = 60 * elapsed + int(value)
-            first_identified_migration = migration and not last_migration
-            if stage == last_stage and elapsed < last_elapsed + 30 and terminal == "NO" and not first_identified_migration:
-                continue
             entry = {"status_code": int(stage), "phase": phase, "terminal": terminal == "YES", "elapsed_s": elapsed}
             timestamp = re.match(r"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [+-]\d{4})\]", line)
             if timestamp:
                 reported = datetime.strptime(timestamp[1], "%Y-%m-%d %H:%M:%S %z").timestamp()
-                entry["command_start_to_status_s"] = round(reported - spool.stat().st_birthtime, 1)
+                entry["command_start_to_status_s"] = round(reported - start, 1)
                 entry["observer_delay_s"] = round(time.time() - reported, 1)
             if migration:
                 entry["system_migration"] = migration
+            latest = entry
+            first_identified_migration = migration and not last_migration
+            if stage == last_stage and elapsed < last_elapsed + 30 and terminal == "NO" and not first_identified_migration:
+                continue
             entry.update(resources(directory))
             target.write(json.dumps(entry, separators=(",", ":")) + "\n")
             target.flush()
             last_stage, last_elapsed, last_migration = stage, elapsed, migration
+    if latest is not None and Path(str(spool) + ".done").is_file():
+        (directory / (label + "-last.json")).write_text(json.dumps(latest) + "\n")
 
 
 if __name__ == "__main__":

@@ -8,8 +8,8 @@ import { android, ensureSimbenchAvd, findSdk, listAvds, startEmulator, waitForBo
 import { benchEnvironment, benchHarness, type BenchEnvironment } from "./env.js";
 import { isFixtureFirstFrame, isFixtureTapped } from "./frames.js";
 import { sampleDiagnostic } from "../../bench/schema/diagnostics.mjs";
-import { captureIosFrame, ios, pickIosTarget, simbenchDevicePrefix, type CapturedFrame, type IosTarget } from "./ios.js";
-import { BOOT_FRAME_TIMEOUT_MS, errorText, FRAME_TIMEOUT_MS, median, now, packageRoot, since, sleep } from "./util.js";
+import { captureIosFrame, ios, IosBootTimeout, pickIosTarget, simbenchDevicePrefix, type CapturedFrame, type IosTarget } from "./ios.js";
+import { BOOT_FRAME_TIMEOUT_MS, BOOT_TIMEOUT_MS, errorText, FRAME_TIMEOUT_MS, median, now, packageRoot, since, sleep } from "./util.js";
 
 export const SIMBENCH_SCHEMA = "simbench/v1";
 export const FIXTURE_ID = "dev.odr.fixture";
@@ -34,6 +34,7 @@ export interface Sample {
   tap_to_change_ms?: number | null;
   teardown_step_ms?: number;
   error?: string;
+  measurement?: { status: "timeout"; phase: "boot"; limit_ms: number; elapsed_ms: number };
 }
 
 export interface ParallelLevel {
@@ -137,6 +138,13 @@ export function buildFixture(platform: "ios" | "android", sdk?: AndroidSdk): { p
 
 // ---------------------------------------------------------------- iOS
 
+function iosFailure(error: unknown, fallback: string): { error: string; measurement?: Sample["measurement"] } {
+  if (error instanceof IosBootTimeout && error.limitMs === BOOT_TIMEOUT_MS) {
+    return { error: error.message, measurement: { status: "timeout", phase: "boot", limit_ms: error.limitMs, elapsed_ms: error.elapsedMs } };
+  }
+  return { error: fallback };
+}
+
 async function iosColdSample(target: IosTarget, app: string, index: number, label: string): Promise<Sample> {
   const s: Sample = { kind: "cold", index, ok: false, tap_to_change_ms: null };
   let udid: string | undefined;
@@ -160,7 +168,7 @@ async function iosColdSample(target: IosTarget, app: string, index: number, labe
     s.run_to_first_frame_ms = Math.round(first.at - t0);
     s.ok = true;
   } catch (e) {
-    s.error = sampleDiagnostic(e);
+    Object.assign(s, iosFailure(e, sampleDiagnostic(e)));
   } finally {
     if (udid) {
       const t = now();
@@ -378,12 +386,12 @@ export async function runSimbench(opts: SimbenchOptions): Promise<SimbenchResult
     }
     try {
       samples.push(...(await iosWarmSamples(t, fixture.path, opts.warm, log)));
-    } catch {
+    } catch (error) {
       // A failed warm-device setup still owes the caller its cold measurements.
-      const message = "Warm device setup failed";
-      log(message);
+      const failure = iosFailure(error, "Warm device setup failed");
+      log(failure.error);
       for (let index = 0; index < opts.warm; index += 1) {
-        samples.push({ kind: "warm", index, ok: false, tap_to_change_ms: null, error: message });
+        samples.push({ kind: "warm", index, ok: false, tap_to_change_ms: null, ...failure });
       }
     }
     if (opts.parallel?.length) parallel = await iosParallel(t, fixture.path, opts.parallel, log);
