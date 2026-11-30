@@ -11,11 +11,12 @@ Full lifecycle through the SDK: reserve, allocate, install the fixture build, la
 | Provider | Platform | Device | Runs | Samples | OK + closed | Run to first frame | Allocate | Install | Launch | First frame | Teardown | Dropped | Screenshot misses | Tap changed frame | Last run |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | github-actions | android | Android SDK built for x86_64, 14 | 1 | 3 | 0 (0.0%) | n/a | n/a | n/a | n/a | n/a | n/a | 0 | 0 of 0 | 0 of 0 | 2026-11-23 |
-| github-actions | android | sdk_gphone64_x86_64, 14 | 6 | 18 | 9 (50.0%) | 47.6 s | 35.4 s | 4.7 s | 6.2 s | 0.9 s | 5.0 s | 0 | 0 of 141 | 9 of 9 | 2026-11-23 |
+| github-actions | android | sdk_gphone64_x86_64, 14 | 7 | 21 | 12 (57.1%) | 48.0 s | 35.5 s | 4.7 s | 6.5 s | 0.9 s | 5.0 s | 0 | 0 of 177 | 12 of 12 | 2026-11-30 |
 | github-actions | ios | iPhone 17, 26.0.1 | 7 | 21 | 16 (76.2%) | 162.4 s | 110.5 s | 21.3 s | 18.4 s | 4.8 s | 9.1 s | 0 | 0 of 126 | 13 of 16 | 2026-11-23 |
 
 | Started (UTC) | Provider | Platform | Samples | OK + closed | Run to first frame (min / median / max) | Commit | Run | Raw |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-11-30 20:32 | github-actions | android | 3 | 3 | 45.3 s / 48.3 s / 49.3 s | `137a59c` | [run](https://github.com/QA-army/open-device-router/actions/runs/46506797680) | [json](results/github-actions/session/android/2026-11-30T20-38-32-842Z.json) |
 | 2026-11-23 19:35 | github-actions | ios | 3 | 3 | 113.1 s / 172.1 s / 273.7 s | `ef10cbf` | [run](https://github.com/QA-army/open-device-router/actions/runs/45249367190) | [json](results/github-actions/session/ios/2026-11-23T19-49-07-345Z.json) |
 | 2026-11-23 19:31 | github-actions | android | 3 | 3 | 47.1 s / 47.6 s / 50.7 s | `ef10cbf` | [run](https://github.com/QA-army/open-device-router/actions/runs/45249367190) | [json](results/github-actions/session/android/2026-11-23T19-37-15-609Z.json) |
 | 2026-11-23 03:19 | github-actions | ios | 3 | 2 | 160.2 s / 215.4 s / 270.7 s | `d5b5fdc` | [run](https://github.com/QA-army/open-device-router/actions/runs/45104480552) | [json](results/github-actions/session/ios/2026-11-23T03-39-28-128Z.json) |
