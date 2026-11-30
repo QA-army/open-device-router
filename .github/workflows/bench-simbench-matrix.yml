@@ -48,10 +48,12 @@ env:
 
 jobs:
   ios:
+    name: ios (${{ matrix.runner }}, ${{ matrix.slot }})
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-26, macos-15-intel]
+        runner: [macos-15, macos-26, macos-26-intel]
+        slot: [newest, previous]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     env:
@@ -70,12 +72,17 @@ jobs:
       - run: npm ci
       - name: Two newest iOS runtimes on this image
         id: runtimes
+        env:
+          RUNTIME_SLOT: ${{ matrix.slot }}
         run: |
           list=$(xcrun simctl list runtimes -j | node -e '
             const r = JSON.parse(require("fs").readFileSync(0, "utf8")).runtimes
               .filter((x) => x.isAvailable && x.platform === "iOS")
               .sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }));
-            console.log(r.slice(0, 2).map((x) => x.identifier).join(" "));')
+            const slots = { newest: [0], previous: [1] }[process.env.RUNTIME_SLOT];
+            if (!slots.every(i => r[i])) throw Error("Requested iOS runtime missing from the runner");
+            console.log(slots.map(i => r[i].identifier).join(" "));')
+          [[ -n "$list" ]] || { echo "No available iOS runtimes"; exit 1; }
           echo "Runtimes: $list"
           echo "list=$list" >> "$GITHUB_OUTPUT"
       - name: SimBench
@@ -88,7 +95,8 @@ jobs:
             args=(--platform ios --runtime "$rt" --cold "$COLD" --warm "$WARM" --out "$out"
                   --cost-rate 0.062 --cost-sku actions_macos --cost-source "$PRICING_URL")
             [ -n "$PARALLEL" ] && args+=(--parallel "$PARALLEL")
-            npm run -s odr -- bench "${args[@]}" || status=1
+            developer_dir=$(python3 bench/select-simulator-xcode.py "$rt") || { status=1; continue; }
+            DEVELOPER_DIR="$developer_dir" npm run -s odr -- bench "${args[@]}" || status=1
           done
           mkdir -p bench/tmp/cards
           find bench/tmp/out -name '*.png' -exec mv {} bench/tmp/cards/ \;
@@ -96,13 +104,13 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: simbench-${{ matrix.runner }}
+          name: simbench-${{ matrix.runner }}-${{ matrix.slot }}
           path: bench/tmp/out
           if-no-files-found: warn
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: cards-${{ matrix.runner }}
+          name: cards-${{ matrix.runner }}-${{ matrix.slot }}
           path: bench/tmp/cards
           if-no-files-found: ignore
 
