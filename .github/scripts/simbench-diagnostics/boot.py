@@ -1,4 +1,5 @@
 """Write coarse progress for the simulator this benchmark job created."""
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -6,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 
 KNOWN_PHASES = {"Booting", "Waiting on Data Migration", "Waiting on System App", "Waiting on BackBoard", "Finished"}
 
@@ -49,29 +51,60 @@ def resources(directory):
     return sample
 
 
-def observe():
-    label = owned_label(sys.argv[1], sys.argv[2:])
+def spool_lines(spool):
+    done = Path(str(spool) + ".done")
+    deadline = time.monotonic() + 12 * 60
+    with spool.open() as source:
+        while time.monotonic() < deadline:
+            complete = done.is_file()
+            position = source.tell()
+            line = source.readline()
+            if line.endswith("\n") or (line and complete):
+                yield line
+            elif complete:
+                return
+            else:
+                source.seek(position)
+                time.sleep(0.1)
+
+
+def finish_observers():
+    private = Path(os.environ["ODR_SIMBENCH_CAPTURE_MAP"])
+    spools = list(private.glob("boot.????????"))
+    deadline = time.monotonic() + 30
+    while True:
+        pending = sum(not Path(str(path) + ".observed").is_file() for path in spools)
+        if not pending or time.monotonic() >= deadline:
+            break
+        time.sleep(0.2)
+    summary = Path(os.environ["ODR_SIMBENCH_DIAGNOSTICS"]) / "observers.json"
+    summary.write_text(json.dumps({"started": len(spools), "pending_after_trial": pending}) + "\n")
+
+
+def observe(spool, udid, set_args):
+    label = owned_label(udid, set_args)
     if not label:
         return
     directory = Path(os.environ["ODR_SIMBENCH_DIAGNOSTICS"])
     private = os.environ.get("ODR_SIMBENCH_CAPTURE_MAP")
     if private:
-        target = Path(private) / sys.argv[1]
+        target = Path(private) / udid
         target.mkdir(mode=0o700, exist_ok=True)
         (target / "label").write_text(label)
     last_stage, last_elapsed, last_migration = None, -30, None
     with (directory / (label + ".jsonl")).open("x") as target:
-        for line in sys.stdin:
+        lines = spool_lines(spool)
+        for line in lines:
             progress = re.search(r" Status=(\d+), isTerminal=(YES|NO), Elapsed=(\d+):(\d+)(?::(\d+))?\.", line)
             if progress is None:
                 continue
             stage, terminal, *parts = progress.groups()
-            reported_phase = next(sys.stdin, "").strip()
+            reported_phase = next(lines, "").strip()
             phase = reported_phase if reported_phase in KNOWN_PHASES else "Other"
             migration = None
             if phase == "Waiting on Data Migration":
                 # Keep only an Apple system identifier. The remainder of the diagnostic is unstructured.
-                reason = re.match(r"Reason:Running plugin (com\.apple\.[A-Za-z0-9_.-]{1,100}) \(", next(sys.stdin, "").strip())
+                reason = re.match(r"Reason:Running plugin (com\.apple\.[A-Za-z0-9_.-]{1,100}) \(", next(lines, "").strip())
                 if reason:
                     migration = reason[1]
             elapsed = 0
@@ -82,6 +115,11 @@ def observe():
             if stage == last_stage and elapsed < last_elapsed + 30 and terminal == "NO" and not first_identified_migration:
                 continue
             entry = {"status_code": int(stage), "phase": phase, "terminal": terminal == "YES", "elapsed_s": elapsed}
+            timestamp = re.match(r"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [+-]\d{4})\]", line)
+            if timestamp:
+                reported = datetime.strptime(timestamp[1], "%Y-%m-%d %H:%M:%S %z").timestamp()
+                entry["command_start_to_status_s"] = round(reported - spool.stat().st_birthtime, 1)
+                entry["observer_delay_s"] = round(time.time() - reported, 1)
             if migration:
                 entry["system_migration"] = migration
             entry.update(resources(directory))
@@ -92,7 +130,13 @@ def observe():
 
 if __name__ == "__main__":
     # A diagnostic error must not change the timed command or expose command output.
-    try:
-        observe()
-    except (KeyError, OSError, ValueError, subprocess.SubprocessError):
-        pass
+    if sys.argv[1:] == ["--finish"]:
+        finish_observers()
+    else:
+        spool = Path(sys.argv[1])
+        try:
+            observe(spool, sys.argv[2], sys.argv[3:])
+        except (KeyError, OSError, ValueError, subprocess.SubprocessError):
+            pass
+        finally:
+            Path(str(spool) + ".observed").touch()

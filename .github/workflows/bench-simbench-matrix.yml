@@ -153,6 +153,7 @@ jobs:
         run: |
           [[ "$ODR_SIMBENCH_CAPTURE_MAP" == "${TMPDIR%/}"/odr-simbench-captures.* && -d "$ODR_SIMBENCH_CAPTURE_MAP" && ! -L "$ODR_SIMBENCH_CAPTURE_MAP" ]]
           trap 'rm -rf -- "$ODR_SIMBENCH_CAPTURE_MAP"' EXIT
+          python3 .github/scripts/simbench-diagnostics/boot.py --finish
           node .github/scripts/simbench-diagnostics/frames.mjs
       - uses: actions/upload-artifact@v7
         if: always()

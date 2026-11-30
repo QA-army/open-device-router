@@ -11,9 +11,14 @@ if [[ ${1:-} == --set ]]; then
   shift 2
 fi
 if [[ ${1:-} == bootstatus && ${3:-} == -b && $# == 3 ]]; then
+  # The timed process writes to a regular file. A slow diagnostic parser cannot hold its pipes open.
+  if [[ -z ${ODR_SIMBENCH_CAPTURE_MAP:-} || ! $2 =~ ^[[:xdigit:]-]{36}$ ]]; then
+    exec /usr/bin/xcrun "${original[@]}"
+  fi
+  spool=$(mktemp "$ODR_SIMBENCH_CAPTURE_MAP/boot.XXXXXXXX") || exec /usr/bin/xcrun "${original[@]}"
   here=${BASH_SOURCE[0]%/*}
-  # -d adds the active system migration to the status observations. The same simctl process owns the boot.
-  exec /usr/bin/xcrun "${original[@]}" -d > >(/usr/bin/tee >(python3 "$here/boot.py" "$2" "${set_args[@]}"; /bin/cat >/dev/null))
+  python3 "$here/boot.py" "$spool" "$2" "${set_args[@]}" </dev/null >/dev/null 2>&1 &
+  exec /usr/bin/xcrun "${original[@]}" -d > >(/usr/bin/tee -a "$spool"; : > "$spool.done")
 fi
 # The boot observer maps only an independently matched UUID and job owner to this private directory.
 if [[ -z ${ODR_SIMBENCH_CAPTURE_MAP:-} || ! ${2:-} =~ ^[[:xdigit:]-]{36}$ ]]; then
