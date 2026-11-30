@@ -5,8 +5,8 @@ import { VERSION } from "../version.js";
 import { android, ensureSimbenchAvd, findSdk, listAvds, packageOf, startEmulator, waitForBoot, type AndroidSdk, type RunningEmulator } from "./android.js";
 import { benchHarness } from "./env.js";
 import { frameChanged, isAppFrame } from "./frames.js";
-import { bundleIdOf, captureIosFrame, ios, pickIosTarget } from "./ios.js";
-import { pollFrame } from "./simbench.js";
+import { bundleIdOf, ios, pickIosTarget } from "./ios.js";
+import { pollFrame, pollIosFrame } from "./simbench.js";
 import { BOOT_FRAME_TIMEOUT_MS, errorText, SHOT_BOOT_TIMEOUT_MS, FRAME_TIMEOUT_MS, now, since, sleep } from "./util.js";
 
 // `odr shot`: boot a fresh device, install an app, and capture the first frame it draws, then one
@@ -118,22 +118,21 @@ export async function runShot(opts: ShotOptions): Promise<ShotResult> {
     try {
       udid = await ios.create("odr-shot", t);
       await ios.bootWait(udid, SHOT_BOOT_TIMEOUT_MS);
-      const capture = (remainingMs: number) => captureIosFrame(udid!, Math.min(FRAME_TIMEOUT_MS, remainingMs));
-      const home = await pollFrame(capture, (png) => frameProblem(png) === undefined, BOOT_FRAME_TIMEOUT_MS);
-      res.timings_ms.boot = since(t0);
+      const home = await pollIosFrame(udid, (png) => frameProblem(png) === undefined, BOOT_FRAME_TIMEOUT_MS);
+      res.timings_ms.boot = Math.round(home.at - t0);
       let s = now();
       await ios.install(udid, opts.app);
       res.timings_ms.install = since(s);
       s = now();
       await ios.launch(udid, appId);
       res.timings_ms.launch = since(s);
-      const first = await pollFrame(capture, (png) => isAppFrame(png, home), FRAME_TIMEOUT_MS);
-      res.timings_ms.launch_to_first_frame = since(s);
-      res.timings_ms.run_to_first_frame = since(t0);
-      res.files.first = save("first-frame.png", first);
-      const second = (await settle(() => ios.screenshot(udid!), first)).png;
+      const first = await pollIosFrame(udid, (png) => isAppFrame(png, home.png));
+      res.timings_ms.launch_to_first_frame = Math.round(first.at - s);
+      res.timings_ms.run_to_first_frame = Math.round(first.at - t0);
+      res.files.first = save("first-frame.png", first.png);
+      const second = (await settle(() => ios.screenshot(udid!), first.png)).png;
       res.files.second = save("settled.png", second);
-      res.second_frame = { kind: "settled", changed: frameChanged(first, second, 0.02) };
+      res.second_frame = { kind: "settled", changed: frameChanged(first.png, second, 0.02) };
       res.timings_ms.tap_to_change = null;
       res.ok = true;
     } catch (e) {

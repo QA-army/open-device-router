@@ -8,7 +8,7 @@ import { android, ensureSimbenchAvd, findSdk, listAvds, startEmulator, waitForBo
 import { benchEnvironment, benchHarness, type BenchEnvironment } from "./env.js";
 import { isFixtureFirstFrame, isFixtureTapped } from "./frames.js";
 import { sampleDiagnostic } from "../../bench/schema/diagnostics.mjs";
-import { captureIosFrame, ios, pickIosTarget, simbenchDevicePrefix, type IosTarget } from "./ios.js";
+import { captureIosFrame, ios, pickIosTarget, simbenchDevicePrefix, type CapturedFrame, type IosTarget } from "./ios.js";
 import { BOOT_FRAME_TIMEOUT_MS, errorText, FRAME_TIMEOUT_MS, median, now, packageRoot, since, sleep } from "./util.js";
 
 export const SIMBENCH_SCHEMA = "simbench/v1";
@@ -91,13 +91,17 @@ export interface SimbenchOptions {
 
 const POLL_MS = 250;
 
-export async function pollFrame(capture: (remainingMs: number) => Promise<Buffer>, accept: (png: Buffer) => boolean, timeoutMs = FRAME_TIMEOUT_MS): Promise<Buffer> {
+async function pollCapturedFrame(
+  capture: (remainingMs: number) => Promise<CapturedFrame>,
+  accept: (png: Buffer) => boolean,
+  timeoutMs: number,
+): Promise<CapturedFrame> {
   const deadline = now() + timeoutMs;
   let last: unknown;
   while (now() < deadline) {
     try {
-      const png = await capture(Math.max(1, Math.ceil(deadline - now())));
-      if (now() <= deadline && accept(png)) return png;
+      const frame = await capture(Math.max(1, Math.ceil(deadline - now())));
+      if (frame.at <= deadline && accept(frame.png)) return frame;
     } catch (e) {
       last = e;
     }
@@ -106,6 +110,17 @@ export async function pollFrame(capture: (remainingMs: number) => Promise<Buffer
   throw new Error(`frame did not appear within ${Math.round(timeoutMs / 1000)} s${last ? ` (last error: ${errorText(last)})` : ""}`);
 }
 
+export async function pollFrame(capture: (remainingMs: number) => Promise<Buffer>, accept: (png: Buffer) => boolean, timeoutMs = FRAME_TIMEOUT_MS): Promise<Buffer> {
+  const frame = await pollCapturedFrame(async remaining => {
+    const png = await capture(remaining);
+    return { png, at: now() };
+  }, accept, timeoutMs);
+  return frame.png;
+}
+
+export function pollIosFrame(udid: string, accept: (png: Buffer) => boolean, timeoutMs = FRAME_TIMEOUT_MS): Promise<CapturedFrame> {
+  return pollCapturedFrame(remaining => captureIosFrame(udid, Math.min(remaining, FRAME_TIMEOUT_MS)), accept, timeoutMs);
+}
 
 /** Builds the fixture app from bench/fixtures into a temp dir; returns its path and build time. */
 export function buildFixture(platform: "ios" | "android", sdk?: AndroidSdk): { path: string; ms: number } {
@@ -121,10 +136,6 @@ export function buildFixture(platform: "ios" | "android", sdk?: AndroidSdk): { p
 }
 
 // ---------------------------------------------------------------- iOS
-
-function pollIosFixtureFrame(udid: string): Promise<Buffer> {
-  return pollFrame(remaining => captureIosFrame(udid, remaining), isFixtureFirstFrame);
-}
 
 async function iosColdSample(target: IosTarget, app: string, index: number, label: string): Promise<Sample> {
   const s: Sample = { kind: "cold", index, ok: false, tap_to_change_ms: null };
@@ -144,9 +155,9 @@ async function iosColdSample(target: IosTarget, app: string, index: number, labe
     t = now();
     await ios.launch(udid, FIXTURE_ID);
     s.launch_step_ms = since(t);
-    await pollIosFixtureFrame(udid);
-    s.launch_to_first_frame_ms = since(t);
-    s.run_to_first_frame_ms = since(t0);
+    const first = await pollIosFrame(udid, isFixtureFirstFrame);
+    s.launch_to_first_frame_ms = Math.round(first.at - t);
+    s.run_to_first_frame_ms = Math.round(first.at - t0);
     s.ok = true;
   } catch (e) {
     s.error = sampleDiagnostic(e);
@@ -180,9 +191,9 @@ async function iosWarmSamples(target: IosTarget, app: string, count: number, log
         const t = now();
         await ios.launch(udid, FIXTURE_ID);
         s.launch_step_ms = since(t);
-        await pollIosFixtureFrame(udid);
-        s.launch_to_first_frame_ms = since(t);
-        s.run_to_first_frame_ms = since(t0);
+        const first = await pollIosFrame(udid, isFixtureFirstFrame);
+        s.launch_to_first_frame_ms = Math.round(first.at - t);
+        s.run_to_first_frame_ms = Math.round(first.at - t0);
         s.ok = true;
       } catch (e) {
         s.error = sampleDiagnostic(e);

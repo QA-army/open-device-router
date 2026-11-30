@@ -82,20 +82,30 @@ export const ios = {
   },
 };
 
+export interface CapturedFrame {
+  png: Buffer;
+  /** Monotonic time when the complete PNG was read, before cleanup of competing reads. */
+  at: number;
+}
+
 /** A slow framebuffer read can still finish while a single fallback checks for a stalled transport. */
-export async function captureIosFrame(udid: string, remainingMs: number): Promise<Buffer> {
+export async function captureIosFrame(udid: string, remainingMs: number): Promise<CapturedFrame> {
+  const read = async (timeout: number, signal?: AbortSignal): Promise<CapturedFrame> => {
+    const png = await ios.screenshot(udid, timeout, signal);
+    return { png, at: performance.now() };
+  };
   const halfway = FRAME_TIMEOUT_MS / 2;
-  if (remainingMs <= halfway) return ios.screenshot(udid, remainingMs);
+  if (remainingMs <= halfway) return read(remainingMs);
   const deadline = performance.now() + remainingMs;
   const controller = new AbortController();
-  const first = ios.screenshot(udid, remainingMs, controller.signal);
+  const first = read(remainingMs, controller.signal);
   const reads = [first];
   try {
     const result = await Promise.race([first, delay(halfway, undefined, { signal: controller.signal })]);
     if (result) return result;
     const remaining = Math.ceil(deadline - performance.now());
     if (remaining <= 0) return await first;
-    reads.push(ios.screenshot(udid, remaining, controller.signal));
+    reads.push(read(remaining, controller.signal));
     try {
       return await Promise.any(reads);
     } catch (error) {
