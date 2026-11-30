@@ -1,11 +1,15 @@
+import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { renderCard } from "../bench/card.js";
-import { fmt, runSimbench, SIMBENCH_SCHEMA, type SimbenchResult } from "../bench/simbench.js";
+import { fmt, runSimbench, SIMBENCH_SCHEMA, type SimbenchOptions, type SimbenchResult } from "../bench/simbench.js";
 import { cleanSampleDiagnostics, hasUnverifiedTeardown } from "../../bench/schema/diagnostics.mjs";
 import { validateSimbench } from "../bench/validate.js";
+
+import { retireInterruptedIosDevices } from "../bench/ios.js";
+import { iosBenchmark } from "../bench/util.js";
 
 export const BENCH_HELP = `odr bench - SimBench: cold and warm simulator/emulator sessions on this machine
 
@@ -91,6 +95,36 @@ function readResult(path: string | undefined): { file: string; result: SimbenchR
   return { file, result };
 }
 
+async function measure(opts: SimbenchOptions): Promise<SimbenchResult | undefined> {
+  if (opts.platform !== "ios") return runSimbench(opts);
+  const controller = new AbortController();
+  const configuredOwner = process.env.ODR_SIMBENCH_OWNER;
+  const owner = configuredOwner ?? randomUUID();
+  const allocations = new Map<string, string | undefined>();
+  const interrupt = (signal: NodeJS.Signals) => {
+    if (controller.signal.aborted) return;
+    process.exitCode = signal === "SIGINT" ? 130 : 143;
+    controller.abort(new Error("iOS benchmark interrupted"));
+  };
+  process.on("SIGINT", interrupt);
+  process.on("SIGTERM", interrupt);
+  try {
+    return await iosBenchmark.run({ owner, allocations, signal: controller.signal }, async () => {
+      const result = await runSimbench(opts);
+      controller.signal.throwIfAborted();
+      return result;
+    });
+  } catch (error) {
+    if (!controller.signal.aborted) throw error;
+    await retireInterruptedIosDevices(allocations, configuredOwner === undefined);
+    console.error("iOS benchmark interrupted. All allocated simulators were removed.");
+    return undefined;
+  } finally {
+    process.off("SIGINT", interrupt);
+    process.off("SIGTERM", interrupt);
+  }
+}
+
 export async function cmdBench(args: string[]): Promise<void> {
   const sub = args[0];
   if (sub === "card") {
@@ -148,7 +182,7 @@ export async function cmdBench(args: string[]): Promise<void> {
   if (rate !== undefined && !(rate >= 0)) throw new Error("--cost-rate must be a number of USD per minute");
   const log = values.json ? (l: string) => console.error(l) : (l: string) => console.log(l);
 
-  const result = await runSimbench({
+  const result = await measure({
     platform,
     cold: count(values.cold, 3, "--cold"),
     warm: count(values.warm, 3, "--warm"),
@@ -161,6 +195,7 @@ export async function cmdBench(args: string[]): Promise<void> {
     log,
   });
 
+  if (!result) return;
   const outDir = resolve(values.out ?? "simbench-results");
   mkdirSync(outDir, { recursive: true });
   const base = join(outDir, `${platform}-${stamp(result.started_at)}`);

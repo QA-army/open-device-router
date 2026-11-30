@@ -9,7 +9,7 @@ import { benchEnvironment, benchHarness, type BenchEnvironment } from "./env.js"
 import { isFixtureFirstFrame, isFixtureTapped } from "./frames.js";
 import { sampleDiagnostic } from "../../bench/schema/diagnostics.mjs";
 import { captureIosFrame, ios, IOS_CLEANUP_UNVERIFIED, IosBootTimeout, pickIosTarget, simbenchDevicePrefix, type CapturedFrame, type IosTarget } from "./ios.js";
-import { BOOT_FRAME_TIMEOUT_MS, BOOT_TIMEOUT_MS, errorText, FRAME_TIMEOUT_MS, median, now, packageRoot, since, sleep } from "./util.js";
+import { BOOT_FRAME_TIMEOUT_MS, BOOT_TIMEOUT_MS, errorText, FRAME_TIMEOUT_MS, iosBenchmark, median, now, packageRoot, since, sleep } from "./util.js";
 
 export const SIMBENCH_SCHEMA = "simbench/v1";
 export const FIXTURE_ID = "dev.odr.fixture";
@@ -100,6 +100,7 @@ async function pollCapturedFrame(
   const deadline = now() + timeoutMs;
   let last: unknown;
   while (now() < deadline) {
+    iosBenchmark.getStore()?.signal.throwIfAborted();
     try {
       const frame = await capture(Math.max(1, Math.ceil(deadline - now())), deadline);
       if (frame && frame.at <= deadline) return frame;
@@ -152,8 +153,19 @@ function iosFailure(error: unknown, fallback: string): { error: string; measurem
   return { error: fallback };
 }
 
+async function createIosSample(label: string, target: IosTarget): Promise<string> {
+  const trial = iosBenchmark.getStore();
+  trial?.signal.throwIfAborted();
+  const name = simbenchDevicePrefix(trial?.owner ?? process.env.ODR_SIMBENCH_OWNER) + label;
+  trial?.allocations.set(name, undefined);
+  // An interrupted create can allocate before it returns its UUID. Let it finish and retain its precise name.
+  const udid = await iosBenchmark.exit(() => ios.create(name, target));
+  trial?.allocations.set(name, udid);
+  return udid;
+}
+
 async function retireIosSamples(udid: string, samples: Sample[]): Promise<void> {
-  const verified = await ios.teardown(udid);
+  const verified = await iosBenchmark.exit(() => ios.teardown(udid));
   for (const sample of samples) {
     sample.teardown_verified = verified;
     if (!verified) {
@@ -168,8 +180,7 @@ async function iosColdSample(target: IosTarget, app: string, index: number, labe
   let udid: string | undefined;
   const t0 = now();
   try {
-    const prefix = simbenchDevicePrefix(process.env.ODR_SIMBENCH_OWNER);
-    udid = await ios.create(`${prefix}${label}-${index}`, target);
+    udid = await createIosSample(`${label}-${index}`, target);
     s.create_step_ms = since(t0);
     await ios.bootWait(udid);
     s.boot_ms = since(t0);
@@ -199,14 +210,14 @@ async function iosColdSample(target: IosTarget, app: string, index: number, labe
 
 async function iosWarmSamples(target: IosTarget, app: string, count: number, log: (l: string) => void): Promise<Sample[]> {
   if (count === 0) return [];
-  const prefix = simbenchDevicePrefix(process.env.ODR_SIMBENCH_OWNER);
   let udid: string | undefined;
   const out: Sample[] = [];
   try {
-    udid = await ios.create(`${prefix}warm`, target);
+    udid = await createIosSample("warm", target);
     await ios.bootWait(udid);
     await pollIosHomeFrame(udid);
     for (let i = 0; i < count; i += 1) {
+      iosBenchmark.getStore()?.signal.throwIfAborted();
       const s: Sample = { kind: "warm", index: i, ok: false, tap_to_change_ms: null };
       await ios.terminate(udid, FIXTURE_ID);
       await ios.uninstall(udid, FIXTURE_ID);
@@ -250,6 +261,7 @@ async function iosParallel(target: IosTarget, app: string, levels: number[], log
   for (const n of [...levels].sort((a, b) => a - b)) {
     log(`parallel N=${n}: booting ${n} simulator${n > 1 ? "s" : ""} at once`);
     const devices = await Promise.all(Array.from({ length: n }, (_, i) => iosColdSample(target, app, i, `p${n}`)));
+    iosBenchmark.getStore()?.signal.throwIfAborted();
     const okTimes = devices.filter((d) => d.ok).map((d) => d.run_to_first_frame_ms!);
     const level: ParallelLevel = {
       n,
@@ -405,10 +417,12 @@ export async function runSimbench(opts: SimbenchOptions): Promise<SimbenchResult
     };
     for (let i = 0; i < opts.cold; i += 1) {
       const s = await iosColdSample(t, fixture.path, i, "cold");
+      iosBenchmark.getStore()?.signal.throwIfAborted();
       log(`  cold ${i + 1}/${opts.cold}: ${s.ok ? `boot ${fmt(s.boot_ms)}, first frame ${fmt(s.run_to_first_frame_ms)}` : `failed: ${s.error}`}`);
       samples.push(s);
     }
     samples.push(...(await iosWarmSamples(t, fixture.path, opts.warm, log)));
+    iosBenchmark.getStore()?.signal.throwIfAborted();
     if (opts.parallel?.length) parallel = await iosParallel(t, fixture.path, opts.parallel, log);
   } else {
     const sdk = findSdk();

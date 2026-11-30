@@ -106,6 +106,32 @@ async function deleteOwnedDevice(udid: string): Promise<boolean> {
   return false;
 }
 
+/** Reconcile an interrupted allocation whose create command may have lost its output. */
+export async function retireInterruptedIosDevices(allocations: ReadonlyMap<string, string | undefined>, privateOwner: boolean): Promise<void> {
+  if (!allocations.size) return;
+  const known = new Set(allocations.values());
+  const inventory = async () => {
+    const data = JSON.parse(await sh("xcrun", ["simctl", "list", "devices", "-j"], { timeout: 30_000 }));
+    const groups = Object.values(data.devices) as Array<Array<{ name: string; udid: string }>>;
+    if (!groups.length || !groups.every(group => Array.isArray(group) &&
+      group.every(device => typeof device?.name === "string" && typeof device.udid === "string"))) {
+      throw new Error(IOS_CLEANUP_UNVERIFIED);
+    }
+    return groups.flat().filter(device => {
+      if (known.has(device.udid)) return true;
+      if (!allocations.has(device.name) || allocations.get(device.name) !== undefined) return false;
+      // Only a freshly generated invocation owner can identify an allocation whose UUID was lost.
+      if (!privateOwner) throw new Error(IOS_CLEANUP_UNVERIFIED);
+      return true;
+    });
+  };
+  const remaining = await inventory();
+  if (remaining.length) {
+    await Promise.all(remaining.map(device => deleteOwnedDevice(device.udid)));
+    if ((await inventory()).length) throw new Error(IOS_CLEANUP_UNVERIFIED);
+  }
+}
+
 export const ios = {
   create: (name: string, t: IosTarget) => sh("xcrun", ["simctl", "create", name, t.type.identifier, t.runtime.identifier]),
   /** Boots if needed and returns once the system reports boot complete. */
