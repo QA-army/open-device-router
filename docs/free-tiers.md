@@ -31,12 +31,18 @@ Every row is vendor-documented: it is what the vendor's own page said on the dat
 | [TestMu AI (formerly LambdaTest)](https://www.testmuai.com) | researched | 100 minutes | One time | Lifetime automation minutes on the free plan. Does not renew; 2 at once | Unknown | Unknown | [testmuai.com](https://www.testmuai.com/pricing/) | 2026-11-22 |
 | [Anchor Browser](https://anchorbrowser.io) | candidate | 5 credits | Not stated by vendor | Free plan; 5 at once | Unknown | Unknown | [anchorbrowser.io](https://anchorbrowser.io/pricing) | 2026-11-22 |
 | [Browser Use Cloud](https://browser-use.com) | candidate | $1 of usage | One time | Signup credit, one per person; 10 at once | Unknown | Unknown | [browser-use.com](https://browser-use.com/pricing) | 2026-11-22 |
+| [E2B](https://e2b.dev) | candidate | $100 of usage | One time | Hobby plan; 10 at once | No | Unknown | [e2b.dev](https://e2b.dev/pricing) | 2026-12-01 |
+| [Expo EAS simulators](https://expo.dev) | candidate | 60 device minutes | Monthly | Starter plan, $19/mo (paid). The free plan lists simulator minutes as "Coming soon" | Unknown | Unknown | [expo.dev](https://expo.dev/pricing) | 2026-12-01 |
+| [Expo EAS simulators](https://expo.dev) | candidate | 60 device minutes | Monthly | Production plan, $199/mo (paid) | Unknown | Unknown | [expo.dev](https://expo.dev/pricing) | 2026-12-01 |
 | [Hyperbrowser](https://www.hyperbrowser.ai) | candidate | 5,000 credits | Not stated by vendor | Free plan; 1 at once | Unknown | Unknown | [hyperbrowser.ai](https://www.hyperbrowser.ai/pricing) | 2026-11-29 |
 | [Hyperbrowser](https://www.hyperbrowser.ai) | candidate | 18,000 browser minutes | Monthly | Maximum base browser minutes equivalent to 30,000 shared monthly credits; 25 at once | Unknown | Unknown | [hyperbrowser.ai](https://www.hyperbrowser.ai/pricing) | 2026-11-29 |
 | [Kernel](https://www.kernel.sh) | candidate | $5 of usage | Monthly | Free plan, no card needed; 5 at once | No | Unknown | [kernel.sh](https://www.kernel.sh/pricing) | 2026-11-22 |
 | [Kobiton](https://kobiton.com/pricing/) | candidate | 300 minutes | Not stated by vendor | Free account on the register page. The page does not say whether the minutes renew | No | Unknown | [portal.kobiton.com](https://portal.kobiton.com/register) | 2026-11-26 |
+| [Lightpanda](https://lightpanda.io) | candidate | 600 browser minutes | Monthly | Cloud Explorer plan; 5 at once | Unknown | Unknown | [lightpanda.io](https://lightpanda.io/pricing) | 2026-12-01 |
 | [Mobilerun](https://mobilerun.ai/) | candidate | 60 credits (1/min on android-real, 3/min on ios-real) | Monthly | Free plan. 60 phone credits a month; 1 at once | Unknown | Unknown | [mobilerun.ai](https://mobilerun.ai/pricing/) | 2026-11-26 |
+| [Notte](https://www.notte.cc) | candidate | $10 of usage | One time | Free plan, no card needed; 5 at once | No | Unknown | [notte.cc](https://www.notte.cc/pricing) | 2026-12-01 |
 | [Run Cloud](https://run.cloud/) | candidate | $5 of usage | One time | Starting usage with no card. The page does not say this $5 renews | No | Unknown | [run.cloud](https://run.cloud/pricing/) | 2026-11-26 |
+| [smol machines](https://smolmachines.com) | candidate | Unlimited | Not stated by vendor | Open-source smolvm on your own hardware | n/a | n/a | [github.com](https://github.com/smol-machines/smolvm) | 2026-12-01 |
 | [Steel](https://steel.dev) | candidate | $30 of usage | One time | Free plan, no card needed; 15-minute sessions; 10 at once | No | Unknown | [steel.dev](https://steel.dev/pricing) | 2026-11-22 |
 
 Status: `baseline` needs no account. `launch` is one of the first routed targets. `researched` has signup and free tier checked. `candidate` has only its pricing page checked.

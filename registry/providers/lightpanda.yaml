@@ -1,0 +1,41 @@
+# Vendor-documented facts as of checked_at. Schema: schema/provider.schema.json
+id: lightpanda
+name: Lightpanda
+status: candidate
+checked_at: '2026-12-01'
+homepage: https://lightpanda.io
+surfaces:
+  - desktop-browser
+hands:
+  kind: cdp-passthrough
+  source: https://github.com/lightpanda-io/browser
+  notes: Headless browser that is not Chromium; `lightpanda serve` exposes a CDP server. e2e integration `@e2e-dev/lightpanda` runs it per worker slot. AGPL-3.0 per the GitHub repository.
+signup:
+  required: true
+  evidence:
+    - not_researched
+  notes: Only the cloud offer needs an account. Self-hosting needs none.
+credentials:
+  kind: unknown
+  acquire: unknown
+allowances:
+  - type: monthly
+    amount: 600
+    unit: browser_minute
+    max_parallel: 5
+    scope: Cloud Explorer plan
+    source: https://lightpanda.io/pricing
+    notes: Worded as "$0 / forever", "10 browser hours per month".
+    overage: unknown
+paid:
+  summary: Cloud Builder plan $19/mo with 300 hours included, then $0.08 per hour.
+  source: https://lightpanda.io/pricing
+policy:
+  max_accounts_per_org: 1
+  benchmark_publication: unknown
+  third_party_access: unknown
+notes: Self-hosting is free under AGPL-3.0; not listed as a routed allowance until a driver exists.
+sources:
+  - https://lightpanda.io/pricing
+  - https://github.com/lightpanda-io/browser
+  - https://e2e.com/docs/integrations

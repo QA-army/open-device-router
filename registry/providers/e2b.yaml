@@ -1,0 +1,40 @@
+# Vendor-documented facts as of checked_at. Schema: schema/provider.schema.json
+id: e2b
+name: E2B
+status: candidate
+checked_at: '2026-12-01'
+homepage: https://e2b.dev
+surfaces:
+  - desktop-browser
+  - android-emulator
+hands:
+  kind: unknown
+  notes: e2e integration `@e2e-dev/e2b` lists Chromium sandboxes for web and Android 16 sandboxes for mobile. Protocol not verified in this pass.
+signup:
+  required: true
+  evidence:
+    - not_researched
+  card_required: false
+  notes: Pricing page says no card is required to start, but some accounts are asked for a one-time $5 card verification.
+credentials:
+  kind: unknown
+  acquire: unknown
+allowances:
+  - type: one_time
+    amount: 100
+    unit: usd
+    max_parallel: 10
+    scope: Hobby plan
+    source: https://e2b.dev/pricing
+    notes: Worded as "One-time $100 in usage credits". Sandbox sessions up to 1 hour.
+    overage: unknown
+paid:
+  summary: Usage listed at $0.000014 per vCPU-second and $0.0000045 per GiB-second of RAM; Pro is $150/mo plus usage.
+  source: https://e2b.dev/pricing
+policy:
+  max_accounts_per_org: 1
+  benchmark_publication: unknown
+  third_party_access: unknown
+sources:
+  - https://e2b.dev/pricing
+  - https://e2e.com/docs/integrations

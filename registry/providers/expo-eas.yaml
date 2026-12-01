@@ -1,0 +1,50 @@
+# Vendor-documented facts as of checked_at. Schema: schema/provider.schema.json
+id: expo-eas
+name: Expo EAS simulators
+status: candidate
+checked_at: '2026-12-01'
+homepage: https://expo.dev
+surfaces:
+  - ios-simulator
+  - android-emulator
+hands:
+  kind: unknown
+  notes: e2e integration `@e2e-dev/eas` uses hosted iOS simulators and Android emulators. Protocol not verified in this pass.
+signup:
+  required: true
+  evidence:
+    - not_researched
+credentials:
+  kind: unknown
+  acquire: unknown
+allowances:
+  - plan: starter
+    type: monthly
+    amount: 60
+    unit: device_minute
+    scope: Starter plan, $19/mo (paid). The free plan lists simulator minutes as "Coming soon".
+    source: https://expo.dev/pricing
+    notes: Worded as "Usage-based pricing (60 min/month included until 2027)".
+    overage: bills
+    overage_usd_per_minute: 0.1
+    overage_source: https://expo.dev/pricing
+  - plan: production
+    type: monthly
+    amount: 60
+    unit: device_minute
+    scope: Production plan, $199/mo (paid).
+    source: https://expo.dev/pricing
+    notes: Worded as "Usage-based pricing (60 min/month included until 2027)".
+    overage: bills
+    overage_usd_per_minute: 0.1
+    overage_source: https://expo.dev/pricing
+paid:
+  summary: Simulator and emulator usage listed at $0.10 per minute on Starter and Production.
+  source: https://expo.dev/pricing
+policy:
+  max_accounts_per_org: 1
+  benchmark_publication: unknown
+  third_party_access: unknown
+sources:
+  - https://expo.dev/pricing
+  - https://e2e.com/docs/integrations
