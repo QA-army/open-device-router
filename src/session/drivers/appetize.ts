@@ -271,12 +271,17 @@ class AppetizeDriver implements Driver {
       if (!/time(d)? ?out|handshake|ECONNREFUSED|socket/i.test((error as Error).message)) throw error;
       await killOwned(this.#home);
       retried = true;
+      // Persist the retry before it starts, so a crash still leaves the first start's uncertainty for sweep.
+      if (!this.#uploaded) {
+        locator.start_retried = true;
+        ctx.onLocator(locator);
+      }
       started = await this.#start([...args, "--force"]);
     }
     // The CLI sessionId names a local daemon. Only a provider-issued identity can identify a lease on a shared target.
     if (started.record.sessionId === this.#sid) {
       this.#sessionHash = sessionHash(started.record.sessionToken);
-      if (this.#sessionHash) ctx.onLocator({ ...locator, provider_session_hash: this.#sessionHash, ...(retried ? { start_retried: true } : {}) });
+      if (this.#sessionHash) ctx.onLocator({ ...locator, provider_session_hash: this.#sessionHash });
     }
     // A start that failed its handshake may still have opened a provider session. On a shared
     // target only the retried session can be identified, so closure of the first stays unproven.
@@ -489,10 +494,14 @@ async function sweep(locator: Locator, env: NodeJS.ProcessEnv): Promise<ClosureR
     await fetch(`${API}/v1/apps/${target}`, { method: "DELETE", headers: { "X-API-KEY": token(env) } }).catch(() => undefined);
   }
   if (!locator.started_at) return { status: "verified", method: "none", detail: "no session was started" };
-  return closedAtProvider(env, new Date(String(locator.started_at)), {
+  const closure = await closedAtProvider(env, new Date(String(locator.started_at)), {
     target, uploaded: locator.uploaded_by_odr === true,
     sessionHash: typeof locator.provider_session_hash === "string" ? locator.provider_session_hash : undefined,
   }, left);
+  if (closure.status === "verified" && locator.start_retried === true && locator.uploaded_by_odr !== true) {
+    return { status: "unverified", method: "provider_api", detail: "a session from the failed first start on this shared target cannot be attributed" };
+  }
+  return closure;
 }
 
 /** Minutes Appetize reports for a month, summed over builds. GET /v1/usageSummary. */

@@ -230,8 +230,9 @@ export function createAwsDeviceFarmDriver(deps: DeviceFarmDriverDeps = {}): Driv
       sessionName = `odr-${ctx.reservation}`;
       uncertainSession = true;
       ctx.onLocator(locator());
-      // Count from the create request: pending time and a session that later fails identity checks may bill.
-      startedAt = now();
+      // Count from the create request once Device Farm returns a session: pending time and a session
+      // that later fails identity checks may bill. A create that throws leaves closure unverified.
+      const requestedAt = now();
       const created = await client().createRemoteAccessSession({
         projectArn,
         deviceArn,
@@ -243,6 +244,7 @@ export function createAwsDeviceFarmDriver(deps: DeviceFarmDriverDeps = {}): Driv
       if (!deps.controls && !projectOwns(projectArn, created.remoteAccessSession?.arn, "session")) throw new Error("Device Farm did not return the owned project session");
       sessionArn = created.remoteAccessSession?.arn;
       if (!sessionArn) throw new Error("Device Farm did not return a remote access session ARN");
+      startedAt = requestedAt;
       uncertainSession = false;
       ctx.onLocator(locator());
       await poll(async () => (await client().getRemoteAccessSession(sessionArn!)).remoteAccessSession?.status, "RUNNING", "remote access session");

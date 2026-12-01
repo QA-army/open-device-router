@@ -326,35 +326,40 @@ class AgentDeviceDriver implements Driver {
   }
 }
 
-/** Stop the pinned device a failed boot may have started, and confirm it is off. */
+/**
+ * Stop the pinned device a failed boot may have started, and confirm it is off. A boot can surface
+ * late, so "off" must hold for a settle window, and an iOS device must be listed as Shutdown.
+ */
+const PENDING_BOOT_SETTLE_CHECKS = 15;
 async function stopPendingLocalBoot(platform: "ios" | "android", device: string, model: string): Promise<boolean> {
-  if (platform === "ios") {
-    await run("xcrun", ["simctl", "shutdown", device]).catch(() => undefined);
-    for (let i = 0; i < 30; i += 1) {
-      const off = await deviceIsOff("ios", device, model);
-      if (off === true) return true;
-      if (off === undefined) return false;
-      await delay(2000);
+  let stable = 0;
+  for (let i = 0; i < 60; i += 1) {
+    let off: boolean;
+    if (platform === "ios") {
+      const state = await iosSimulatorState(device).catch(() => null);
+      if (state === null || state === undefined) return false; // unreadable or no longer listed: cannot confirm
+      if (state !== "Shutdown") await run("xcrun", ["simctl", "shutdown", device]).catch(() => undefined);
+      off = state === "Shutdown";
+    } else {
+      // Android: the pinned AVD name identifies the emulator; its serial was never returned.
+      let serials: string[];
+      try {
+        const { stdout } = await run("adb", ["devices"]);
+        serials = stdout.split("\n").map(line => line.trim().split(/\s+/)[0] ?? "").filter(id => /^emulator-\d+$/.test(id));
+      } catch {
+        return false;
+      }
+      const mine: string[] = [];
+      for (const serial of serials) {
+        const name = await androidAvdName(serial).catch(() => undefined);
+        if (name === undefined) return false;
+        if (name === model) mine.push(serial);
+      }
+      for (const serial of mine) await run("adb", ["-s", serial, "emu", "kill"]).catch(() => undefined);
+      off = mine.length === 0;
     }
-    return false;
-  }
-  // Android: the pinned AVD name identifies the emulator; its serial was never returned.
-  for (let i = 0; i < 30; i += 1) {
-    let serials: string[];
-    try {
-      const { stdout } = await run("adb", ["devices"]);
-      serials = stdout.split("\n").map(line => line.trim().split(/\s+/)[0] ?? "").filter(id => /^emulator-\d+$/.test(id));
-    } catch {
-      return false;
-    }
-    const mine: string[] = [];
-    for (const serial of serials) {
-      const name = await androidAvdName(serial).catch(() => undefined);
-      if (name === undefined) return false;
-      if (name === model) mine.push(serial);
-    }
-    if (!mine.length) return true;
-    for (const serial of mine) await run("adb", ["-s", serial, "emu", "kill"]).catch(() => undefined);
+    stable = off ? stable + 1 : 0;
+    if (stable >= PENDING_BOOT_SETTLE_CHECKS) return true;
     await delay(2000);
   }
   return false;
