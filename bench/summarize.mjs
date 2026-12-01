@@ -367,18 +367,19 @@ function addRow(provider, row) {
     });
   }
   // Sessions through the SDK (allocate to first frame, verified closure), pooled per provider + platform.
+  // Same device key as the RESULTS.md sessions table, so each row describes one device.
   const gs = new Map();
   for (const r of sessions) {
-    const k = [r.provider, r.platform, r.environment.runner_label].join("|");
-    if (!gs.has(k)) gs.set(k, []);
-    gs.get(k).push(r);
+    const d = r.samples.find((s) => s.device?.os_version)?.device ?? r.samples.find((s) => s.device)?.device;
+    const k = [r.provider, r.platform, d ? `${d.model ?? "?"}, ${d.os_version ?? "?"}` : "n/a", r.environment.runner_label].join("|");
+    if (!gs.has(k)) gs.set(k, { runs: [], dev: d });
+    gs.get(k).runs.push(r);
   }
   for (const k of [...gs.keys()].sort()) {
-    const runs = gs.get(k);
-    const [provider, platform, runner] = k.split("|");
+    const { runs, dev } = gs.get(k);
+    const [provider, platform, , runner] = k.split("|");
     const all = runs.flatMap((r) => r.samples);
     const good = all.filter((x) => x.outcome === "ok" && x.closure === "verified");
-    const dev = all.find((x) => x.device?.os_version)?.device;
     addRow(provider, {
       benchmark: "session",
       tier: "ci-verified",
