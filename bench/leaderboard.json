@@ -2,7 +2,7 @@
   "schema": "odr.leaderboard/v1",
   "generated_by": "bench/summarize.mjs from bench/results/",
   "method": "https://github.com/QA-army/open-device-router/blob/main/bench/METHODOLOGY.md",
-  "data_through": "2026-11-23T03:19:11.698Z",
+  "data_through": "2026-11-30T20:32:34.385Z",
   "notes": [
     "Medians of small samples. Rows are not a ranking of providers; tiers are not compared with each other.",
     "ci-verified rows come from public GitHub Actions runs in QA-army/open-device-router; self-reported rows passed schema and consistency checks but nobody reproduced them."
@@ -17,24 +17,26 @@
       "platform": "android",
       "where": "ubuntu-24.04",
       "target": "sdk_gphone64_x86_64, Android 14",
-      "runs": 6,
+      "runs": 8,
       "cold": {
-        "n": 18,
-        "ok": 6,
-        "median_run_to_first_frame_ms": 47311,
+        "n": 24,
+        "ok": 12,
+        "median_run_to_first_frame_ms": 47953,
         "median_boot_ms": null
       },
       "warm": null,
       "tap": null,
       "parallel_max_n": null,
-      "last_run": "2026-11-23T03:13:44.593Z",
+      "last_run": "2026-11-30T20:32:34.385Z",
       "run_urls": [
         "https://github.com/QA-army/open-device-router/actions/runs/45094507461",
         "https://github.com/QA-army/open-device-router/actions/runs/45096049615",
         "https://github.com/QA-army/open-device-router/actions/runs/45097304037",
         "https://github.com/QA-army/open-device-router/actions/runs/45099915095",
         "https://github.com/QA-army/open-device-router/actions/runs/45102486809",
-        "https://github.com/QA-army/open-device-router/actions/runs/45104480552"
+        "https://github.com/QA-army/open-device-router/actions/runs/45104480552",
+        "https://github.com/QA-army/open-device-router/actions/runs/45249367190",
+        "https://github.com/QA-army/open-device-router/actions/runs/46506797680"
       ],
       "raw": [
         "bench/results/github-actions/session/android/2026-11-23T01-38-02-375Z.json",
@@ -42,7 +44,9 @@
         "bench/results/github-actions/session/android/2026-11-23T02-02-53-142Z.json",
         "bench/results/github-actions/session/android/2026-11-23T02-35-40-875Z.json",
         "bench/results/github-actions/session/android/2026-11-23T02-58-16-503Z.json",
-        "bench/results/github-actions/session/android/2026-11-23T03-19-43-333Z.json"
+        "bench/results/github-actions/session/android/2026-11-23T03-19-43-333Z.json",
+        "bench/results/github-actions/session/android/2026-11-23T19-37-15-609Z.json",
+        "bench/results/github-actions/session/android/2026-11-30T20-38-32-842Z.json"
       ]
     },
     {
@@ -54,24 +58,25 @@
       "platform": "ios",
       "where": "macos-15",
       "target": "iPhone 17, iOS 26.0.1",
-      "runs": 6,
+      "runs": 7,
       "cold": {
-        "n": 18,
-        "ok": 13,
-        "median_run_to_first_frame_ms": 160162,
+        "n": 21,
+        "ok": 16,
+        "median_run_to_first_frame_ms": 162390,
         "median_boot_ms": null
       },
       "warm": null,
       "tap": null,
       "parallel_max_n": null,
-      "last_run": "2026-11-23T03:19:11.698Z",
+      "last_run": "2026-11-23T19:35:28.850Z",
       "run_urls": [
         "https://github.com/QA-army/open-device-router/actions/runs/45091307145",
         "https://github.com/QA-army/open-device-router/actions/runs/45094507461",
         "https://github.com/QA-army/open-device-router/actions/runs/45096049615",
         "https://github.com/QA-army/open-device-router/actions/runs/45097304037",
         "https://github.com/QA-army/open-device-router/actions/runs/45102486809",
-        "https://github.com/QA-army/open-device-router/actions/runs/45104480552"
+        "https://github.com/QA-army/open-device-router/actions/runs/45104480552",
+        "https://github.com/QA-army/open-device-router/actions/runs/45249367190"
       ],
       "raw": [
         "bench/results/github-actions/session/ios/2026-11-23T01-08-41-288Z.json",
@@ -79,7 +84,8 @@
         "bench/results/github-actions/session/ios/2026-11-23T01-52-46-904Z.json",
         "bench/results/github-actions/session/ios/2026-11-23T02-19-38-545Z.json",
         "bench/results/github-actions/session/ios/2026-11-23T03-09-46-610Z.json",
-        "bench/results/github-actions/session/ios/2026-11-23T03-39-28-128Z.json"
+        "bench/results/github-actions/session/ios/2026-11-23T03-39-28-128Z.json",
+        "bench/results/github-actions/session/ios/2026-11-23T19-49-07-345Z.json"
       ]
     },
     {
@@ -91,24 +97,28 @@
       "platform": "android",
       "where": "ubuntu-24.04",
       "target": "pixel_6, Android API 34",
-      "runs": 2,
+      "runs": 4,
       "cold": {
-        "n": 10,
-        "ok": 10,
+        "n": 20,
+        "ok": 20,
         "median_run_to_first_frame_ms": null,
-        "median_boot_ms": 35502
+        "median_boot_ms": 33179
       },
       "warm": null,
       "tap": null,
       "parallel_max_n": null,
-      "last_run": "2026-11-22T22:32:59.029Z",
+      "last_run": "2026-11-30T19:26:35.106Z",
       "run_urls": [
+        "https://github.com/QA-army/open-device-router/actions/runs/45237856410",
+        "https://github.com/QA-army/open-device-router/actions/runs/46495235617",
         "https://github.com/QA-army/opendevicerouter/actions/runs/45076956078",
         "https://github.com/QA-army/opendevicerouter/actions/runs/45078316652"
       ],
       "raw": [
         "bench/results/github-actions/android-emulator/20261122T221823Z-45076956078.json",
-        "bench/results/github-actions/android-emulator/20261122T223259Z-45078316652.json"
+        "bench/results/github-actions/android-emulator/20261122T223259Z-45078316652.json",
+        "bench/results/github-actions/android-emulator/20261123T182331Z-45237856410.json",
+        "bench/results/github-actions/android-emulator/20261130T192635Z-46495235617.json"
       ]
     },
     {
@@ -120,24 +130,28 @@
       "platform": "ios",
       "where": "macos-15",
       "target": "iPhone 17, iOS 26.2",
-      "runs": 2,
+      "runs": 4,
       "cold": {
-        "n": 10,
-        "ok": 10,
+        "n": 20,
+        "ok": 20,
         "median_run_to_first_frame_ms": null,
-        "median_boot_ms": 78683
+        "median_boot_ms": 89335
       },
       "warm": null,
       "tap": null,
       "parallel_max_n": null,
-      "last_run": "2026-11-22T22:32:52.683Z",
+      "last_run": "2026-11-30T19:26:41.334Z",
       "run_urls": [
+        "https://github.com/QA-army/open-device-router/actions/runs/45237856410",
+        "https://github.com/QA-army/open-device-router/actions/runs/46495235617",
         "https://github.com/QA-army/opendevicerouter/actions/runs/45076956078",
         "https://github.com/QA-army/opendevicerouter/actions/runs/45078316652"
       ],
       "raw": [
         "bench/results/github-actions/ios-simulator/20261122T221825Z-45076956078.json",
-        "bench/results/github-actions/ios-simulator/20261122T223252Z-45078316652.json"
+        "bench/results/github-actions/ios-simulator/20261122T223252Z-45078316652.json",
+        "bench/results/github-actions/ios-simulator/20261123T182334Z-45237856410.json",
+        "bench/results/github-actions/ios-simulator/20261130T192641Z-46495235617.json"
       ]
     }
   ],
