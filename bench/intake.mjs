@@ -6,6 +6,7 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { cleanSampleDiagnostics } from "./schema/diagnostics.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const body = process.env.ISSUE_BODY ?? "";
@@ -24,13 +25,14 @@ if (!match) fail("No JSON block found. Paste the whole result file from `odr ben
 let data;
 try {
   data = JSON.parse(match[1]);
-} catch (e) {
-  fail(`The Result field is not valid JSON (${e.message}).`);
+} catch {
+  fail("The Result field is not valid JSON.");
 }
 if (data?.schema !== "simbench/v1") fail("The result is not a simbench/v1 file. Run `npx opendevicerouter bench` and paste the JSON it writes.");
-if (data.tier !== "self-reported") fail(`Issues can only add self-reported results; this file says tier "${data.tier}".`);
+if (data.tier !== "self-reported") fail("Issues can only add self-reported results.");
 if (data.platform !== "ios" && data.platform !== "android") fail("platform must be ios or android");
 if (data.submission) fail("submission is added by this workflow; remove it from the file.");
+data = cleanSampleDiagnostics(data);
 data.submission = { issue: url, received_at: new Date().toISOString().replace(/\.\d+Z$/, "Z") };
 
 const stamp = String(data.started_at ?? "").replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");

@@ -20,6 +20,8 @@ import type { Allowance, Surface } from "./types.js";
 
 export interface Connection {
   connected_at: string;
+  /** A failed account refresh prevents spending against an older successful balance. */
+  reconciliation_failed_at?: string;
   /** Plan on the provider account, e.g. "starter". Undefined = default free plan. */
   plan?: string;
   /** Narrows the provider's surfaces, e.g. a Linux machine that cannot run iOS Simulator. */
@@ -78,6 +80,10 @@ export interface Reconciliation {
   period: string;
   provider_minutes: number;
   local_minutes: number;
+  /** Account-specific Device Farm ceiling from GetAccountSettings. Older records omit it. */
+  trial_total?: number;
+  /** The Appetize usage report reached its last page. Older records cannot establish this. */
+  usage_complete?: true;
 }
 
 export interface State {
@@ -236,7 +242,10 @@ export function openSessions(state: State, provider: string): number {
   return state.reservations.filter((r) => r.provider === provider && holdsCapacity(r)).length;
 }
 
+export type RemainingBasis = "unlimited" | "provider_reconciled" | "provider_stops" | "local_estimate";
+
 export interface Remaining {
+  basis: RemainingBasis;
   /** Infinity for unlimited allowances. In the allowance's own unit. Already net of open reservations. */
   remaining: number;
   used: number;
@@ -257,9 +266,21 @@ export function remainingFor(
   const expired = window.end !== undefined && now.getTime() >= window.end.getTime();
   const used = usedInWindow(state, provider, index, window);
   const reserved = reservedInWindow(state, provider, index, window);
-  if (a.unit === "unlimited") return { remaining: Infinity, used, reserved, expired, window };
-  const remaining = expired ? 0 : Math.max(0, (a.amount ?? 0) - used - reserved);
-  return { remaining, used, reserved, expired, window };
+  if (a.unit === "unlimited") return { remaining: Infinity, used, reserved, expired, window, basis: "unlimited" };
+  const rec = lastReconciliation(state, provider);
+  const accountGrant = rec?.trial_total;
+  const hasAccountGrant = typeof accountGrant === "number" && Number.isFinite(accountGrant) && accountGrant >= 0;
+  const amount = Math.min(a.amount ?? 0, hasAccountGrant ? accountGrant : Infinity);
+  const readAt = rec ? Date.parse(rec.at) : NaN;
+  const age = now.getTime() - readAt;
+  const fresh = age >= 0 && age < DAY_MS && readAt >= window.start.getTime()
+    && (!connection.reconciliation_failed_at || readAt > Date.parse(connection.reconciliation_failed_at));
+  const confirmed = rec && fresh && (provider !== "aws-device-farm" || hasAccountGrant)
+    && (provider !== "appetize" || rec.usage_complete === true);
+  const basis = confirmed ? "provider_reconciled" : a.overage === "stops" || a.overage === "throttled" ? "provider_stops" : "local_estimate";
+  const consumed = confirmed ? Math.max(used, rec.provider_minutes) : used;
+  const remaining = expired ? 0 : Math.max(0, amount - consumed - reserved);
+  return { remaining, used, reserved, expired, window, basis };
 }
 
 /** USD odr has recorded or reserved on a provider this UTC month. */

@@ -2,13 +2,15 @@
 id: hyperbrowser
 name: Hyperbrowser
 status: candidate
-checked_at: '2026-11-22'
+checked_at: '2026-11-29'
 homepage: https://www.hyperbrowser.ai
 surfaces:
   - desktop-browser
 hands:
-  kind: unknown
-  notes: Connection protocol not verified in this pass.
+  kind: cdp-passthrough
+  surfaces: [desktop-browser]
+  source: https://www.hyperbrowser.ai/docs/sessions/playwright
+  notes: The host supplies a scoped CDP connection through its admitted attempt.
 signup:
   required: true
   evidence:
@@ -26,6 +28,36 @@ allowances:
     notes: Described as "Enough for 50 browser hours or 5,000 fetched pages at base rates". The page
       does not say whether free credits renew.
     overage: unknown
+  - type: monthly
+    plan: startup
+    amount: 18000
+    unit: browser_minute
+    scope: Maximum base browser minutes equivalent to 30,000 shared monthly credits.
+    max_parallel: 25
+    overage: bills
+    overage_usd_per_minute: 0.001666666666666667
+    overage_source: https://www.hyperbrowser.ai/pricing
+    source: https://www.hyperbrowser.ai/pricing
+    notes: Base browser time only. The driver reserves the gross cost, including time within the shared credit balance. Requires approved base-only settings.
+profiles:
+  - id: chromium-desktop
+    platform: web
+    kind: browser
+    model: '*'
+    os: '*'
+    evidence: vendor-documented
+    source: https://www.hyperbrowser.ai/docs/sessions/playwright
+control:
+  driver: hyperbrowser
+  inputs: [screenshot]
+  screenshot: whole_session
+  build_formats: []
+  install: none
+  closure_check: provider_api
+  max_session_minutes: 720
+  evidence: vendor-documented
+  source: https://www.hyperbrowser.ai/docs/sessions/create
+  notes: SDK only with a host-supplied scoped attempt. The admitted runner uses its CDP client for browser actions. Hosted qualification pending.
 paid:
   summary: Browser usage listed at $0.10 per hour.
   source: https://www.hyperbrowser.ai/pricing
@@ -35,3 +67,7 @@ policy:
   third_party_access: unknown
 sources:
   - https://www.hyperbrowser.ai/pricing
+  - https://www.hyperbrowser.ai/docs/sessions/playwright
+  - https://www.hyperbrowser.ai/docs/sessions/create
+  - https://www.hyperbrowser.ai/docs/api-reference/get-session-by-id
+  - https://www.hyperbrowser.ai/docs/api-reference/stop-a-session

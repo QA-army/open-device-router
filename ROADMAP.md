@@ -14,7 +14,9 @@ Start with a small number of targets and a public benchmark, not a long list of 
 - Free-tier index generated from the registry.
 - Deterministic routing decision, local ledger, and guided connect as a CLI (`odr providers | show | validate | freshness | free-tiers | connect | status | plan | record`).
 - Session lifecycle (v0.1.0): `odr run` and the Node SDK (`allocate`, `withSession`, `attach`) reserve under a lock, allocate, install, launch, wait for the first usable frame, heartbeat with screenshot probes, release on every exit path, verify closure, and write an `odr.receipt/v1`. `odr sweep` cleans up after dead workers.
-- Drivers: agent-device (local, GitHub runners, Limrun, Revyl, AWS Device Farm) and the Appetize CLI. Midscene interface adapter.
+- Drivers: agent-device (local, GitHub runners, Limrun, Revyl), the Appetize CLI, and AWS Device Farm remote-access sessions (create, stop, delete upload, closure from the Device Farm API, free-minute reconcile). Pixel input on Device Farm is refused until an interactor is attached; that path was tested with a mock client, not a live AWS account. Midscene interface adapter.
+- `odr onboard` and `odr providers status`: a machine-readable catalog of every registry provider (signup URL, env vars, free allowance, built vs stub) and a walk a coding agent can follow. The person completes each signup. Firebase Test Lab is excluded; see the migration FAQ.
+- Onboarding stubs for every registry provider that does not have a session driver, including Sauce Labs, TestMu AI, Kobiton, Mobilerun, and Run Cloud. `odr run` will not start them.
 - Router v2: platform, model, OS range, build format, inputs, keys, parallel caps, device profiles; free-only and budget spend modes.
 - Appetize usage reconciliation (`odr reconcile appetize`).
 - `odr keys`, `odr doctor`, generated `docs/keys.md`, `llms.txt`.
@@ -39,6 +41,8 @@ Benchmark-only posts (amended 2026-11-23): a post about SimBench (`odr bench`) a
 ## Stage 1: v0.1, deterministic switch and ledger
 
 ### 1.1 `odr run` for the first targets (built; per-provider acceptance pending)
+
+- The SDK exposes a private, in-process `agent-device` binding for one explicitly selected local native device. A device engine can attach to the already owned slot. ODR retains the lifecycle and verifies power-off.
 
 - **Outcome:** `odr run --surface ios-simulator --minutes 10 -- <command>` picks a provider, runs `agent-device connect`, runs the caller's command with the session set, disconnects, and debits the ledger with the measured duration.
 - **Non-goals:** paid routing, retries on another provider, browser clouds.
@@ -135,3 +139,5 @@ Also in this stage: Python and Go SDKs once the request, session and receipt sha
 - Automated account creation, account rotation, or shared keys. See `docs/account-policy.md`.
 - Hosting devices.
 - A paid path that spends without a budget the user set in advance. Budget mode is opt-in, capped per session and per month, and off by default.
+
+- Hyperbrowser host-bound SDK lifecycle is available for qualification with an authorized attempt and a base-browser budget. The hosted Run, upstream session capture and independently verified closure still need a live witness.

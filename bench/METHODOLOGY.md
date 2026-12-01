@@ -84,6 +84,7 @@ For iOS, `teardown_verified` records whether the simulator created by the trial 
 iOS timestamps the first complete PNG observed within the measurement window. The capture command has up to 10 additional seconds to exit successfully with the same bytes. Earlier runs timestamped command completion.
 
 - Fixture: the apps in `bench/fixtures/`, built from source on the machine before the first sample. Build time is recorded as `method.fixture_build_excluded_ms` and is not in any sample.
+- The CI iOS matrix selects an installed Xcode with the closest same-major simulator SDK for each requested runtime. The result records the selected Xcode. Missing matching toolchains fail setup.
 - Cold, iOS: a new simulator per sample, deleted afterwards. Device type is the newest plain "iPhone N" for the runtime unless `--device-type` is given.
 - When the owned `simctl bootstatus -b` timer expires, the failed sample records `measurement.status: "timeout"`, phase `boot`, and the configured and elapsed milliseconds. It counts as a failure in the denominator and has no boot or fixture-frame time. Historical samples retain their original fields. The standalone CLI exits unsuccessfully when a requested cold or warm mode has no successful sample.
 - When every screenshot command in the 60 s fixture-frame window reaches its deadline without writing a single image byte, the failed sample records `measurement.status: "timeout"`, phase `first_frame`, limit 60000 and the elapsed milliseconds. It counts as a failure in the denominator and has no fixture-frame time. A delivered frame that is black, blank or wrong, and any other capture error, stay ordinary failures. The 60 s limit is unchanged.
@@ -94,14 +95,14 @@ iOS timestamps the first complete PNG observed within the measurement window. Th
 - Screenshots are polled every 250 ms, so any frame time can be late by up to one screenshot round trip plus 250 ms.
 - Parallel (`--parallel 1,2,4,8`, iOS only in v1): at each level N, N cold samples start at the same time. A level passes when every device reaches the fixture's first frame. Levels run in ascending order. The run stops at the first level where any device fails, or where the median time to first frame exceeds 2x the N=1 median. `max_ok_n` is the highest level that passed both checks. This rule was written before any parallel number was published.
 - Cost (CI only): the median cold run to first frame times the runner's published per-minute rate ([GitHub runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing), `actions_macos` $0.062, `actions_linux` $0.006). It is an estimate: GitHub bills whole minutes per job, and public repositories run standard runners at no charge.
-- Environment recorded: OS version and build, chip, machine model, CPU count, RAM, Xcode version, power source, how many simulators were already booted, runner label and image. Not recorded: hostname, username, serial number, device UDID. The schema is closed, so a file with extra environment fields fails validation.
+- Environment recorded: OS version and build, chip, machine model, CPU count, RAM, Xcode version, power source, how many simulators were already booted, runner label and image. Not recorded: hostname, username, serial number, device UDID. Sample failures retain their phase and available timing. Shareable result files omit raw device command arguments and emulator logs. The schema rejects extra environment fields.
 
 Tiers. `bench/RESULTS.md` keeps them in separate tables and never ranks one against another.
 
 | Tier | Where it comes from | Checks |
 | --- | --- | --- |
 | `ci-verified` | `bench-simbench-matrix` in this repository | schema, summary recomputed from samples, run URL in this repository |
-| `self-reported` | a "SimBench result" issue, turned into a pull request by `simbench-intake` and merged by a maintainer | schema, summary recomputed from samples, consent checkbox. Not reproduced |
+| `self-reported` | a "SimBench result" issue, validated by `simbench-intake` and submitted by a maintainer in a pull request | schema, summary recomputed from samples, consent checkbox. Not reproduced |
 | `vendor-submitted` | a provider running SimBench on its own service | not accepted yet; needs a published procedure first |
 
 ## Statistics

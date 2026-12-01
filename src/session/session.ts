@@ -22,6 +22,7 @@ import type {
   DeviceIdentity,
   Driver,
   DriverModule,
+  LocalAgentDeviceBinding,
   Locator,
   Point,
   Screenshot,
@@ -49,6 +50,8 @@ export interface AllocateOptions {
   build?: BuildSource;
   /** App to launch after install: a bundle id/package, or true to launch the installed build. Default true when a build is given. */
   launch?: string | boolean;
+  /** Name the session for an in-process attachment to one explicitly selected local device. */
+  localAgentDeviceSession?: string;
   tenant?: string;
   runId?: string;
   /** Heartbeat interval. Each heartbeat renews the reservation and takes a probe screenshot. Default 20 s. */
@@ -69,6 +72,8 @@ export interface AllocateOptions {
 async function builtinDriver(name: string): Promise<DriverModule> {
   if (name === "agent-device") return (await import("./drivers/agent-device.js")).agentDeviceDriver;
   if (name === "appetize-cli") return (await import("./drivers/appetize.js")).appetizeDriver;
+  if (name === "aws-device-farm") return (await import("./drivers/aws-device-farm.js")).awsDeviceFarmDriver;
+  if (name === "stub") return (await import("./drivers/stub.js")).stubDriver;
   throw new SessionError("no_driver", `no driver named ${name}`);
 }
 
@@ -162,6 +167,12 @@ export class OdrSession {
     return this.#driver.handle();
   }
 
+  /** Attach within this worker. ODR owns release. The binding carries no network address or token. */
+  localAgentDeviceBinding(): LocalAgentDeviceBinding | undefined {
+    if (!this.#opts.localAgentDeviceSession || this.released || this.#receipt.health.dropped) return undefined;
+    return this.#driver.localAgentDeviceBinding?.();
+  }
+
   /** A copy of the receipt so far. */
   receipt(): Receipt {
     return structuredClone(this.#receipt);
@@ -246,6 +257,12 @@ export class OdrSession {
     } catch (error) {
       h.heartbeat_failures++;
       this.#misses++;
+      // The provider already stopped the device because its reserved free minutes ran out.
+      if ((error as { code?: string }).code === "free_minutes_cap" && !h.dropped) {
+        h.dropped = true;
+        h.dropped_reason = `free_minutes_cap: ${(error as Error).message}`;
+        return;
+      }
       if (this.#misses >= 2 && !h.dropped) {
         h.dropped = true;
         h.dropped_reason = `screenshot_lost: ${(error as Error).message}`;
@@ -307,7 +324,18 @@ export class OdrSession {
     const billed = providerMinutes ?? minutes;
     const amount = costInUnits(a, surface, billed) ?? 0;
     const rate = a.overage === "bills" ? (a.overage_usd_per_minute ?? 0) : 0;
-    const usd = Math.round(Math.max(0, amount - this.#candidate.remaining) * rate * 100) / 100;
+    // The host reserves an entire base-only Hyperbrowser timeout. The wall clock
+    // after the first screenshot cannot establish actual billed provider time.
+    let usd = Math.round(Math.max(0, amount - this.#candidate.remaining) * rate * 100) / 100;
+    if (this.#provider.control?.driver === "hyperbrowser") {
+      // This driver uses "driver" verification only for a pre-allocation refusal.
+      const neverStarted = closure.method === "driver" && closure.status === "verified";
+      usd = neverStarted ? 0 : this.#candidate.usd;
+    }
+    if (this.#provider.control?.driver === "browserstack") {
+      // The subscription price is external. Retain the host-approved gross ceiling once create was attempted.
+      usd = closure.method === "driver" && closure.status === "verified" ? 0 : this.#candidate.usd;
+    }
     rc.usage = {
       minutes,
       amount,
@@ -341,7 +369,7 @@ export class OdrSession {
 
 function withDefaultNeeds(req: RouteRequest, opts: AllocateOptions): RouteRequest {
   const needs = new Set<Input>(req.needs ?? []);
-  needs.add("screenshot");
+  if (!(req.provider === "local-chromium" && opts.drivers?.["local-chromium"])) needs.add("screenshot");
   if (opts.build) needs.add("install");
   if (opts.launch || opts.build) needs.add("launch");
   return {
@@ -371,6 +399,10 @@ function baseReceipt(id: string, request: RouteRequest): Receipt {
  * the first usable screenshot. If any step fails, the device is released before the error is thrown.
  */
 export async function allocate(request: RouteRequest, opts: AllocateOptions = {}): Promise<OdrSession> {
+  if (opts.localAgentDeviceSession !== undefined && (!/^[a-zA-Z0-9_-]{1,62}-0$/.test(opts.localAgentDeviceSession) ||
+      request.provider !== "local" || !request.model?.trim() || (request.platform !== "ios" && request.platform !== "android"))) {
+    throw new SessionError("unsupported_local_binding", "Agent-device attachment needs an exact local iOS simulator or Android emulator.");
+  }
   const t0 = Date.now();
   const env = opts.env ?? process.env;
   const home = opts.home ?? odrHome(env);
@@ -383,7 +415,10 @@ export async function allocate(request: RouteRequest, opts: AllocateOptions = {}
 
   let decision!: Decision;
   withLock(home, (state) => {
-    decision = route(req, providers, state, new Date());
+    if (req.provider === "local-chromium" && opts.drivers?.["local-chromium"] && state.reservations.length) {
+      throw new SessionError("already_reserved", "This local attempt already owns a reservation.");
+    }
+    decision = route(req, providers, state, new Date(), !!opts.drivers?.hyperbrowser, !!opts.drivers?.browserstack);
     const c = decision.chosen;
     if (!c) return;
     const now = new Date();
@@ -441,7 +476,8 @@ export async function allocate(request: RouteRequest, opts: AllocateOptions = {}
   live.add(session);
   if (opts.handleSignals !== false) hookProcess();
   const onAbort = () => void session.release("cancelled", new SessionError("cancelled", "aborted by caller"));
-  opts.signal?.addEventListener("abort", onAbort, { once: true });
+  // Native boot has to finish reporting its device before its owner can verify or recover shutdown.
+  if (!opts.localAgentDeviceSession) opts.signal?.addEventListener("abort", onAbort, { once: true });
 
   const ctx: AllocateContext = {
     reservation: id,
@@ -450,6 +486,7 @@ export async function allocate(request: RouteRequest, opts: AllocateOptions = {}
     control,
     profile,
     build: opts.build,
+    localAgentDeviceSession: opts.localAgentDeviceSession,
     minutes: req.minutes,
     tenant: opts.tenant ?? env.ODR_TENANT ?? "odr",
     run_id: opts.runId ?? env.ODR_RUN_ID ?? id,
@@ -478,6 +515,7 @@ export async function allocate(request: RouteRequest, opts: AllocateOptions = {}
     if (allocated.phases.launch_ms !== undefined) receipt.timings_ms.launch = allocated.phases.launch_ms;
     session.device = allocated.device;
     receipt.device = allocated.device;
+    if (opts.localAgentDeviceSession && opts.signal?.aborted) throw new SessionError("cancelled", "aborted by caller");
     updateReservation(home, id, (r) => {
       r.status = "active";
     });
@@ -498,6 +536,14 @@ export async function allocate(request: RouteRequest, opts: AllocateOptions = {}
       receipt.timings_ms.launch = Date.now() - tl;
     }
 
+    // The local runner owns protected-page media. Confirm the exact Chrome
+    // process over its private control channel without capturing customer pixels.
+    if (control.driver === "local-chromium") {
+      await driver.heartbeat();
+      session._startHeartbeat();
+      return session;
+    }
+
     const tf = Date.now();
     const deadline = tf + (opts.firstFrameTimeoutMs ?? 180_000);
     let lastError = "no usable frame";
@@ -516,6 +562,7 @@ export async function allocate(request: RouteRequest, opts: AllocateOptions = {}
     }
     receipt.timings_ms.first_frame = Date.now() - tf;
     receipt.timings_ms.run_to_first_frame = Date.now() - t0;
+    if (opts.localAgentDeviceSession && opts.signal?.aborted) throw new SessionError("cancelled", "aborted by caller");
     session._startHeartbeat();
     log(`odr: ${provider.id} ${allocated.device.model ?? profile.model} ready in ${receipt.timings_ms.run_to_first_frame} ms`);
     return session;
@@ -564,7 +611,19 @@ export interface SweepResult {
  * Finds reservations whose worker is gone (heartbeat lapsed, or owner pid dead on this host) and
  * stops their devices from the stored locator. Reservations held by sessions in this process are skipped.
  */
-export async function sweep(opts: { home?: string; providers?: Provider[]; drivers?: AllocateOptions["drivers"]; env?: NodeJS.ProcessEnv; now?: Date } = {}): Promise<SweepResult[]> {
+type SweepOptions = { home?: string; providers?: Provider[]; drivers?: AllocateOptions["drivers"]; env?: NodeJS.ProcessEnv; now?: Date };
+
+export function sweep(opts: SweepOptions = {}): Promise<SweepResult[]> {
+  return sweepCandidates(opts);
+}
+
+/** Recover one trusted locator in a shared ledger without touching sibling attempts. */
+export function sweepReservation(reservation: string, opts: SweepOptions = {}): Promise<SweepResult[]> {
+  if (!/^r_[0-9a-f]{16}$/.test(reservation)) throw new Error("Invalid ODR reservation id.");
+  return sweepCandidates(opts, reservation);
+}
+
+async function sweepCandidates(opts: SweepOptions, reservation?: string): Promise<SweepResult[]> {
   const env = opts.env ?? process.env;
   const home = opts.home ?? odrHome(env);
   const providers = opts.providers ?? loadValidProviders();
@@ -574,6 +633,7 @@ export async function sweep(opts: { home?: string; providers?: Provider[]; drive
   const stale: Reservation[] = [];
   withLock(home, (state) => {
     for (const r of state.reservations) {
+      if (reservation !== undefined && r.id !== reservation) continue;
       if (mine.has(r.id)) continue;
       if (!(r.status === "reserved" || r.status === "active" || r.status === "releasing" || r.status === "closure_unverified")) continue;
       const ownerGone = r.owner.host === host ? !pidAlive(r.owner.pid) : false;

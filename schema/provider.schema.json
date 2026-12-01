@@ -642,7 +642,12 @@
         "driver": {
           "enum": [
             "agent-device",
-            "appetize-cli"
+            "appetize-cli",
+            "aws-device-farm",
+            "hyperbrowser",
+            "browserstack",
+            "local-chromium",
+            "stub"
           ]
         },
         "package": {

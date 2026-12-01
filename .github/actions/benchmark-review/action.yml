@@ -1,0 +1,39 @@
+name: Prepare benchmark results for review
+description: Package the generated result and leaderboard changes for an engineering pull request
+outputs:
+  artifact-url:
+    description: URL of the review patch, or empty when nothing changed
+    value: ${{ steps.upload.outputs.artifact-url }}
+runs:
+  using: composite
+  steps:
+    - name: Collect generated changes
+      id: collect
+      shell: bash
+      run: |
+        set -euo pipefail
+        git add -- bench/results bench/RESULTS.md bench/leaderboard.json README.md
+        if git diff --cached --quiet; then
+          echo "No benchmark results changed." >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+        git diff --cached --check
+        output=$(mktemp -d "$RUNNER_TEMP/benchmark-review.XXXXXXXX")
+        git diff --cached --no-ext-diff --no-textconv --binary --output="$output/results.patch"
+        git rev-parse HEAD > "$output/base-revision"
+        (cd "$output" && sha256sum base-revision results.patch > SHA256SUMS)
+        echo "directory=$output" >> "$GITHUB_OUTPUT"
+    - name: Upload review patch
+      id: upload
+      if: steps.collect.outputs.directory != ''
+      uses: actions/upload-artifact@v7
+      with:
+        name: benchmark-review-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ steps.collect.outputs.directory }}
+        if-no-files-found: error
+    - name: Link review patch
+      if: steps.upload.outputs.artifact-url != ''
+      shell: bash
+      env:
+        REVIEW_URL: ${{ steps.upload.outputs.artifact-url }}
+      run: echo "Open the engineering pull request from [the generated result patch]($REVIEW_URL)." >> "$GITHUB_STEP_SUMMARY"

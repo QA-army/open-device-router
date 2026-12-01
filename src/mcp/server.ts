@@ -201,6 +201,7 @@ function readLedger(args: Record<string, unknown>, deps: ServerDeps): { text: st
         used: left.used,
         reserved: left.reserved,
         remaining: Number.isFinite(left.remaining) ? left.remaining : "unlimited",
+        remaining_basis: left.basis,
         expired: left.expired,
         resets_or_expires: left.window.end?.toISOString() ?? null,
         overage: a.overage,

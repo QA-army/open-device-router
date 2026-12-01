@@ -34,7 +34,7 @@ OpenDeviceRouter handles the part around the device:
 - **Verify closure** from the provider's own session list or the local simulator/emulator state.
 - **Receipt** for every session (`odr.receipt/v1`): route, actual device identity, timings, screenshot health, usage and closure. No credentials and no session handle in it.
 
-Device control is [agent-device](https://github.com/callstack/agent-device) (MIT) for local, GitHub runners, Limrun, Revyl and AWS Device Farm, and the [Appetize CLI](https://docs.appetize.io/ai-agents/getting-started) for Appetize. odr does not reimplement device control.
+Device control is [agent-device](https://github.com/callstack/agent-device) (MIT) for local, GitHub runners, Limrun and Revyl, and the [Appetize CLI](https://docs.appetize.io/ai-agents/getting-started) for Appetize. AWS Device Farm remote-access sessions are created and stopped through the Device Farm API. For Device Farm, install the optional `webdriverio@^9.31.2` client. ODR attaches WebdriverIO to the managed Appium endpoint on the same remote-access session. Android uses UiAutomator2 and iOS uses XCUITest. The driver checks its prerequisites before uploading an APK or handset IPA.
 
 ## Quick start
 
@@ -82,9 +82,24 @@ Free allowances are vendor-documented on the date shown, not measured. Each link
 | Appetize | iOS Simulator, Android emulator | Free: 30 min a month, 3-minute sessions, 2 devices ([pricing](https://appetize.io/pricing)) | 3 min on Free | 2 on Free | Appetize CLI | Free throttles; Starter and Premium bill $0.06/min after 500 min |
 | Revyl | iOS Simulator, Android emulator | Up to 1,200 device minutes a month ([pricing](https://revyl.com/pricing/)) | see registry | 2 | agent-device | see registry |
 | Limrun | iOS Simulator, Android emulator | 120 one-time credits ([pricing](https://limrun.com/pricing)) | see registry | see registry | agent-device | see registry |
-| AWS Device Farm | Real iOS and Android devices | 1,000 one-time device minutes ([FAQ](https://aws.amazon.com/device-farm/faqs/)) | 150 min | per account | agent-device | bills per minute; free-only never routes here |
+| AWS Device Farm | Real iOS and Android devices | 1,000 one-time device minutes ([FAQ](https://aws.amazon.com/device-farm/faqs/), [pricing](https://aws.amazon.com/device-farm/pricing/), read 2026-11-26) | 150 min | per account | Device Farm API | $0.17/min after the trial. Free-only routes only after `odr reconcile aws-device-farm` confirms the remaining minutes cover the session |
 
-Exact device profiles, inputs, keys, build formats and limits per provider: `odr show <id>` or [registry/providers/](registry/providers/). Fourteen more providers, including browser clouds, are researched or candidate entries: [docs/free-tiers.md](docs/free-tiers.md).
+Exact device profiles, inputs, keys, build formats and limits per provider: `odr show <id>` or [registry/providers/](registry/providers/). The rest of the registry, including browser clouds and the onboarding stubs (Sauce Labs, TestMu AI, Kobiton, Mobilerun, Run Cloud, and others), is in [docs/free-tiers.md](docs/free-tiers.md). Firebase Test Lab is not listed: Google is shutting it down ([migration FAQ](https://firebase.google.com/docs/test-lab/migrate-faq)).
+
+## Connect every free provider
+
+A coding agent can walk a person through every provider in the registry. The person signs up. odr never submits a form.
+
+```sh
+odr onboard                  # next signup URL, what to set, how to verify
+odr onboard next --json      # the same, for an agent
+odr onboard open appetize    # open the URL in a browser; the person finishes it
+odr onboard verify appetize  # checks that the env var is set, and does not print it
+odr connect appetize --done
+odr onboard summary --json   # connected providers and metered minutes still on the ledger
+```
+
+`import { onboardingCatalog, freeMinuteSummary } from "opendevicerouter/onboard"` is the same catalog. The procedure for an agent is [docs/onboarding.md](docs/onboarding.md). Providers marked `stub` are recorded and are not started by `odr run`.
 
 ## SDK
 
@@ -114,6 +129,8 @@ From a process started by `odr run`:
 import { attach } from "opendevicerouter";
 const session = await attach();   // reads ODR_SESSION_FILE; talks to odr over loopback with a bearer token
 ```
+
+For an in-process native test engine that supports agent-device attachment, allocate explicitly with `provider: "local"`, an exact stopped simulator or emulator and `localAgentDeviceSession: "<unique name>-0"`. `session.localAgentDeviceBinding()` supplies the confirmed device ID, session name and private socket state directory in attach-only mode. Pass that binding directly to the engine inside the worker. ODR retains ownership of the device and verifies power-off during release; keep the binding out of receipts and diagnostics. Only one ODR attachment may claim an exact local device at a time, even across different ODR ledgers on the same host and OS account.
 
 ## Midscene
 
@@ -163,7 +180,7 @@ Cloud results are published only when the provider's terms allow it; until then 
 
 ## For agents
 
-- Soul & operating guide: [SOUL.md](SOUL.md) · [AGENTS.md](AGENTS.md) · Machine summary: [llms.txt](llms.txt) · Keys: [docs/keys.md](docs/keys.md) or `odr keys --all`
+- Soul & operating guide: [SOUL.md](SOUL.md) · [AGENTS.md](AGENTS.md) · Connect free providers: [docs/onboarding.md](docs/onboarding.md) · Machine summary: [llms.txt](llms.txt) · Keys: [docs/keys.md](docs/keys.md) or `odr keys --all`
 - MCP: `odr mcp` is a read-only stdio server with `plan_route`, `read_ledger` and `list_providers`. Setup and the no-Mac routes: [docs/agents-without-a-mac.md](docs/agents-without-a-mac.md).
 - Machine-readable output: `odr plan --json`, `odr run --json`, `odr providers --json`, `odr status --json`.
 - Receipt schema: [schema/receipt.schema.json](schema/receipt.schema.json).
@@ -186,3 +203,13 @@ MIT. Built by [Perirun](https://perirun.com) and maintained by [QA.army](https:/
 OpenDeviceRouter stands alone as a `$0` session router for any coding agent or runner, and serves as the first-class device/browser routing layer inside the MIT self-hosted [QA-army/qa.army](https://github.com/QA-army/qa.army) platform alongside [QA-army/cli](https://github.com/QA-army/cli), [QA-army/mcp](https://github.com/QA-army/mcp), and [QA-army/skills](https://github.com/QA-army/skills). OpenDeviceRouter decides where a session runs, keeps it alive, and proves closure (`odr.receipt/v1`); orchestrating durable Test workflows, run memory, PR gates, and human-reviewed draft fix PRs belongs to `qa.army` (self-hosted MIT and Cloud) and [Perirun](https://perirun.com) (air-gapped enterprise perimeters).
 
 Not affiliated with, sponsored by, or endorsed by any provider or tool named here. Product names are used only to identify the services described.
+
+### Host-bound Hyperbrowser sessions
+
+The Node SDK accepts `drivers: { hyperbrowser: createHyperbrowserDriver(attempt, sessions) }` on `allocate`, `withSession`, and `sweep`. This route requires an admitted Web Run on a connected Hyperbrowser Startup account, a session budget and a monthly cap. The worker supplies the official session client's `stop` and `get` methods, plus the trusted attempt that owns creation, CDP access and the durable reservation-to-session mapping. Keep the provider key inside that client. Direct CLI allocation is refused without the host binding.
+
+Match the tenant and Run at admission. The attempt must enforce the approved origin policy, allowed hosts, bounded timeout and base browser pricing, disable paid add-ons, and resolve a retry against its existing allocation. Persist the ODR reservation before creating the browser. If creation is ambiguous, retain the reservation for reconciliation. ODR records only the reservation and scope for cleanup. It requires the matching session's terminal `closed` state from the provider before reporting verified closure. The browser driver has a local contract witness. Live provider qualification is pending.
+
+### BrowserStack App Automate
+
+For an approved native Run, a host can pass `drivers: { browserstack: createBrowserStackDriver(attempt, transport) }` to the Node SDK. Pin BrowserStack, the physical model and exact OS. Connect the `app-automate-funded` plan with a monthly dollar cap and a positive per-attempt gross budget. The host verifies the customer’s pricing and supplies a scoped authenticated WebdriverIO client, an authenticated fetch, an immutable uploaded app ID and a durable one-use reservation journal. The SDK checks the account’s available slots, preserves ownership through cleanup and verifies closure from the provider session record. This candidate supports screenshot, tap and swipe. A live funded device qualification is pending.

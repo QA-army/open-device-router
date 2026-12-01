@@ -1,6 +1,6 @@
 import {
   costInUnits,
-  lastReconciliation,
+  type RemainingBasis,
   openSessions,
   remainingFor,
   spentThisMonth,
@@ -57,6 +57,7 @@ export type SkipReason =
   | "no_verified_control_path"
   | "control_path_does_not_cover_surface"
   | "no_session_driver"
+  | "adapter_stub"
   | "screenshot_not_guaranteed"
   | "input_not_supported"
   | "key_not_supported"
@@ -78,7 +79,7 @@ export type SkipReason =
   | "over_monthly_cap";
 
 /** How sure odr is that the remaining allowance is real. */
-export type RemainingBasis = "unlimited" | "provider_reconciled" | "provider_stops" | "local_estimate";
+export type { RemainingBasis } from "./ledger.js";
 
 export interface Candidate {
   provider: string;
@@ -113,7 +114,7 @@ export const TYPE_ORDER: AllowanceType[] = [
   "one_time",
 ];
 
-const RECONCILE_FRESH_MS = 24 * 3_600_000;
+
 
 export function resolveSurface(req: RouteRequest): Surface {
   if (req.surface) return req.surface;
@@ -185,6 +186,8 @@ function evaluate(
   surface: Surface,
   state: State,
   now: Date,
+  hasHyperbrowserAttempt: boolean,
+  hasBrowserStackAttempt: boolean,
 ): Candidate {
   const base: Candidate = {
     provider: p.id,
@@ -202,6 +205,15 @@ function evaluate(
   if (req.provider && req.provider !== p.id) return skip("not_selected");
   const connection = state.connections[p.id];
   if (!connection) return skip("not_connected");
+  const scopedBrowser = p.control?.driver === "hyperbrowser";
+  const scopedNative = p.control?.driver === "browserstack";
+  if (scopedNative && (!hasBrowserStackAttempt || req.provider !== p.id)) {
+    return skip("no_verified_control_path", { detail: "requires a provider-pinned native attempt" });
+  }
+  if (scopedNative && a.plan !== "app-automate-funded") return skip("other_plan");
+  if (scopedBrowser && !hasHyperbrowserAttempt) {
+    return skip("no_verified_control_path", { detail: "requires a host-bound browser attempt" });
+  }
   if ((a.plan ?? undefined) !== (connection.plan ?? undefined)) {
     return skip("other_plan", { detail: `connected plan is ${connection.plan ?? "free"}` });
   }
@@ -209,13 +221,17 @@ function evaluate(
   if (connection.surfaces && !connection.surfaces.includes(surface)) return skip("surface_not_available_here");
   if (p.hands.kind === "unknown") return skip("no_verified_control_path");
   if (p.hands.surfaces && !p.hands.surfaces.includes(surface)) return skip("control_path_does_not_cover_surface");
+  // A registry entry without a session driver is onboarding-only. odr run must not select it.
+  if (!p.control || p.control.driver === "stub" || p.control.evidence === "proposed") {
+    return skip("adapter_stub", { detail: "no session driver; odr onboard records the account and odr run will not start it" });
+  }
 
   let profile: DeviceProfile | undefined;
   const drives = req.require_control || (req.needs?.length ?? 0) > 0 || req.keys?.length || req.build_format || req.model || req.os;
   if (drives) {
     const c = p.control;
     if (!c) return skip("no_session_driver");
-    if (c.screenshot !== "whole_session") return skip("screenshot_not_guaranteed");
+    if (c.screenshot !== "whole_session" && c.driver !== "local-chromium") return skip("screenshot_not_guaranteed");
     const missing = (req.needs ?? []).filter((n) => !c.inputs.includes(n));
     if (req.build_format && !missing.includes("install") && !c.inputs.includes("install")) missing.push("install");
     if (missing.length) return skip("input_not_supported", { detail: missing.join(",") });
@@ -229,13 +245,23 @@ function evaluate(
   }
   base.profile = profile?.id;
 
+  if (scopedBrowser || scopedNative) {
+    if (req.spend?.mode !== "budget" || !Number.isFinite(req.spend.max_usd)) return skip("over_budget");
+    if (!Number.isFinite(connection.max_usd_month)) return skip("over_monthly_cap");
+    if (!Number.isSafeInteger(req.minutes)) return skip("session_longer_than_cap", { detail: "requires whole minutes" });
+  }
+
   if (a.surfaces && !a.surfaces.includes(surface)) return skip("allowance_does_not_cover_surface");
   if (a.manual_only) return skip("manual_only");
   if (a.type === "unverified") return skip("renewal_unverified");
   if (a.type === "oss_program" && !connection.oss_program) return skip("oss_program_not_confirmed");
 
-  const cost = costInUnits(a, surface, req.minutes);
+  let cost = costInUnits(a, surface, req.minutes);
   if (cost === undefined) return skip("cannot_meter_unit");
+  // Metered providers bill whole minutes. Reserve the rounded-up minute so the session cannot spill into a paid minute odr did not hold.
+  if (a.overage === "bills" && (a.unit === "device_minute" || a.unit === "browser_minute" || a.unit === "minute")) {
+    cost = Math.ceil(cost);
+  }
   base.cost = cost;
   const cap = Math.min(a.max_session_minutes ?? Infinity, p.control?.max_session_minutes ?? Infinity);
   if (req.minutes > cap) return skip("session_longer_than_cap", { detail: `cap ${cap} min` });
@@ -245,23 +271,24 @@ function evaluate(
   }
 
   const left = remainingFor(state, p.id, index, a, connection, now);
-  const rec = lastReconciliation(state, p.id);
-  let remaining = left.remaining;
-  let basis: RemainingBasis = a.unit === "unlimited" ? "unlimited" : "local_estimate";
-  if (rec && now.getTime() - Date.parse(rec.at) < RECONCILE_FRESH_MS && Date.parse(rec.at) >= left.window.start.getTime()) {
-    // Trust the provider's figure when it is higher than what odr recorded.
-    const extra = Math.max(0, rec.provider_minutes - left.used);
-    remaining = Math.max(0, remaining - extra);
-    basis = "provider_reconciled";
-  } else if (a.overage === "stops" || a.overage === "throttled") {
-    basis = "provider_stops";
-  }
+  const { remaining, basis } = left;
   base.remaining = remaining;
   base.basis = basis;
   if (left.expired) return skip("allowance_expired");
 
   const spend = req.spend ?? { mode: "free-only" };
   const shortfall = Math.max(0, cost - remaining);
+  if (scopedNative) {
+    if (!req.model || !req.os || !/^\d+(?:\.\d+){0,2}$/.test(req.os)) return skip("no_matching_profile");
+    if (spend.mode !== "budget" || spend.max_usd <= 0) return skip("over_budget");
+    const cents = Math.round(spend.max_usd * 100);
+    if (!Number.isSafeInteger(cents) || cents / 100 !== spend.max_usd) return skip("over_budget");
+    const used = Math.round(spentThisMonth(state, p.id, now) * 100);
+    if (used + cents > Math.floor(connection.max_usd_month! * 100 + 1e-8)) {
+      return skip("over_monthly_cap", { usd: spend.max_usd });
+    }
+    return { ...base, usd: spend.max_usd, eligible: true };
+  }
   if (a.overage === "unknown") return skip("overage_unverified");
   if (spend.mode === "free-only") {
     if (shortfall > 0) return skip("not_enough_remaining");
@@ -277,7 +304,10 @@ function evaluate(
     if (a.overage_usd_per_minute === undefined) return skip("overage_rate_unknown");
     // Without a fresh provider figure, assume the whole session may be billed.
     const billable = basis === "provider_reconciled" ? shortfall : cost;
-    usd = Math.round(billable * a.overage_usd_per_minute * 100) / 100;
+    // A shared credit balance can be consumed outside this installation.
+    // For the host-bound browser, reserve the full base time rounded up to cents.
+    usd = scopedBrowser ? Math.ceil(cost * a.overage_usd_per_minute * 100 - 1e-9) / 100
+      : Math.round(billable * a.overage_usd_per_minute * 100) / 100;
   }
   if (usd > spend.max_usd) return skip("over_budget", { usd, detail: `needs up to $${usd}` });
   if (connection.max_usd_month !== undefined && spentThisMonth(state, p.id, now) + usd > connection.max_usd_month) {
@@ -291,7 +321,7 @@ function rank(c: Candidate): number {
   return i === -1 ? TYPE_ORDER.length : i;
 }
 
-export function route(req: RouteRequest, providers: Provider[], state: State, now: Date = new Date()): Decision {
+export function route(req: RouteRequest, providers: Provider[], state: State, now: Date = new Date(), hasHyperbrowserAttempt = false, hasBrowserStackAttempt = false): Decision {
   if (!(req.minutes > 0)) throw new Error("minutes must be greater than 0");
   if (req.parallel !== undefined && !(Number.isInteger(req.parallel) && req.parallel >= 1)) {
     throw new Error("parallel must be a whole number of at least 1");
@@ -300,7 +330,7 @@ export function route(req: RouteRequest, providers: Provider[], state: State, no
   const surface = resolveSurface(req);
   const considered: Candidate[] = [];
   for (const p of providers) {
-    p.allowances.forEach((a, i) => considered.push(evaluate(p, i, a, req, surface, state, now)));
+    p.allowances.forEach((a, i) => considered.push(evaluate(p, i, a, req, surface, state, now, hasHyperbrowserAttempt, hasBrowserStackAttempt)));
   }
   const eligible = considered
     .filter((c) => c.eligible)
