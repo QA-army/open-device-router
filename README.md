@@ -1,6 +1,6 @@
 # OpenDeviceRouter
 
-**Give coding agents eyes on real browsers, iOS simulators, and Android phones at $0.**
+**Route coding-agent device sessions to free capacity you already have: local simulators, GitHub runners, then free cloud tiers. Stops before billing.**
 
 One call gets your agent or test runner an iOS Simulator or Android device from your own machine, a free GitHub runner, or a device cloud you already have an account with. It installs your build, waits until the screen can be captured, hands you screenshot, tap, type, swipe and key input, then releases the device and proves it closed. Every session ends with a machine-readable receipt.
 
@@ -15,7 +15,7 @@ One call gets your agent or test runner an iOS Simulator or Android device from 
 
 | Where | Device | Sessions (OK + closed) | Run to first frame, median | Screenshot misses while held | Last run |
 | --- | --- | --- | --- | --- | --- |
-| GitHub-hosted runner (ubuntu-24.04) | sdk_gphone64_x86_64, Android 14 | 9 of 21 across 7 run(s) | 47.6 s | 0 of 141 | 2026-11-23 |
+| GitHub-hosted runner (ubuntu-24.04) | sdk_gphone64_x86_64, Android 14 | 12 of 24 across 8 run(s) | 48.0 s | 0 of 177 | 2026-11-30 |
 | GitHub-hosted runner (macos-15) | iPhone 17, iOS 26.0.1 | 16 of 21 across 7 run(s) | 162.4 s | 0 of 126 | 2026-11-23 |
 
 Small samples; read the limits in the method page. Cloud providers are not in this table until their terms allow publication.
@@ -156,6 +156,13 @@ Reservations are taken under a lock before the provider is called, and released 
 
 Published numbers come from committed result files produced by CI on this public repository. The summary page is generated from them and CI fails if the two disagree. Nobody types a number into it.
 
+- SimBench (`odr bench`): how long this machine takes from nothing to a launched app's first frame, cold and warm, and how many simulators it can boot at once before it slows past 2x. Writes a JSON result and a share card; nothing leaves the machine unless you run `odr bench submit`. Runs weekly on GitHub-hosted macOS and Ubuntu images.
+
+  ```sh
+  odr bench                       # iOS on macOS, Android elsewhere
+  odr bench --parallel 1,2,4,8    # iOS only
+  ```
+
 - Session benchmark: Run to first frame of a fixture app, allocate, install, launch, hold with screenshots every 5 s, tap check, teardown, closure.
 - Cold boot benchmark: device only.
 - Results: [bench/RESULTS.md](bench/RESULTS.md) · Method and publishing rules: [bench/METHODOLOGY.md](bench/METHODOLOGY.md)
@@ -172,6 +179,7 @@ Cloud results are published only when the provider's terms allow it; until then 
 ## For agents
 
 - Soul & operating guide: [SOUL.md](SOUL.md) · [AGENTS.md](AGENTS.md) · Connect every free provider: [docs/onboarding.md](docs/onboarding.md) · Machine summary: [llms.txt](llms.txt) · Keys: [docs/keys.md](docs/keys.md) or `odr keys --all`
+- MCP: `odr mcp` is a read-only stdio server with `plan_route`, `read_ledger` and `list_providers`. Setup and the no-Mac routes: [docs/agents-without-a-mac.md](docs/agents-without-a-mac.md).
 - Machine-readable output: `odr plan --json`, `odr run --json`, `odr providers --json`, `odr status --json`.
 - Receipt schema: [schema/receipt.schema.json](schema/receipt.schema.json).
 - Always release: use `withSession`, or `odr run -- <cmd>`, and run `odr sweep` at the start of CI jobs.

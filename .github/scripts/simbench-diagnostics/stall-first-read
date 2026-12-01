@@ -1,0 +1,8 @@
+#!/bin/bash
+# Only the first read of this control's owned simulator is held. The fallback uses real pixels.
+if [[ $1 == simctl && $2 == io && $3 == "$ODR_CONTROL_DEVICE" && $4 == screenshot ]] &&
+   mkdir "$ODR_CONTROL_DIR/first" 2>/dev/null; then
+  echo "$$" > "$ODR_CONTROL_DIR/first/pid"
+  exec /bin/sleep 120
+fi
+exec "$ODR_CONTROL_XCRUN" "$@"

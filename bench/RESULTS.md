@@ -11,11 +11,12 @@ Full lifecycle through the SDK: reserve, allocate, install the fixture build, la
 | Provider | Platform | Device | Runs | Samples | OK + closed | Run to first frame | Allocate | Install | Launch | First frame | Teardown | Dropped | Screenshot misses | Tap changed frame | Last run |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | github-actions | android | Android SDK built for x86_64, 14 | 1 | 3 | 0 (0.0%) | n/a | n/a | n/a | n/a | n/a | n/a | 0 | 0 of 0 | 0 of 0 | 2026-11-23 |
-| github-actions | android | sdk_gphone64_x86_64, 14 | 6 | 18 | 9 (50.0%) | 47.6 s | 35.4 s | 4.7 s | 6.2 s | 0.9 s | 5.0 s | 0 | 0 of 141 | 9 of 9 | 2026-11-23 |
+| github-actions | android | sdk_gphone64_x86_64, 14 | 7 | 21 | 12 (57.1%) | 48.0 s | 35.5 s | 4.7 s | 6.5 s | 0.9 s | 5.0 s | 0 | 0 of 177 | 12 of 12 | 2026-11-30 |
 | github-actions | ios | iPhone 17, 26.0.1 | 7 | 21 | 16 (76.2%) | 162.4 s | 110.5 s | 21.3 s | 18.4 s | 4.8 s | 9.1 s | 0 | 0 of 126 | 13 of 16 | 2026-11-23 |
 
 | Started (UTC) | Provider | Platform | Samples | OK + closed | Run to first frame (min / median / max) | Commit | Run | Raw |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-11-30 20:32 | github-actions | android | 3 | 3 | 45.3 s / 48.3 s / 49.3 s | `137a59c` | [run](https://github.com/QA-army/open-device-router/actions/runs/46506797680) | [json](results/github-actions/session/android/2026-11-30T20-38-32-842Z.json) |
 | 2026-11-23 19:35 | github-actions | ios | 3 | 3 | 113.1 s / 172.1 s / 273.7 s | `ef10cbf` | [run](https://github.com/QA-army/open-device-router/actions/runs/45249367190) | [json](results/github-actions/session/ios/2026-11-23T19-49-07-345Z.json) |
 | 2026-11-23 19:31 | github-actions | android | 3 | 3 | 47.1 s / 47.6 s / 50.7 s | `ef10cbf` | [run](https://github.com/QA-army/open-device-router/actions/runs/45249367190) | [json](results/github-actions/session/android/2026-11-23T19-37-15-609Z.json) |
 | 2026-11-23 03:19 | github-actions | ios | 3 | 2 | 160.2 s / 215.4 s / 270.7 s | `d5b5fdc` | [run](https://github.com/QA-army/open-device-router/actions/runs/45104480552) | [json](results/github-actions/session/ios/2026-11-23T03-39-28-128Z.json) |
@@ -37,13 +38,15 @@ All runs to date, pooled. p95 is shown only from 20 successful samples up. "Fail
 
 | Provider | Target | Runner | Device | Runs | Samples | Failed boots | Boot median | Boot p95 | First frame median | Teardown median | Last run |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| github-actions | android-emulator | ubuntu-24.04 | pixel_6, Android API 34 | 3 | 15 | 0 (0.0%) | 33.2 s | n < 20 | 33.9 s | 1.6 s | 2026-11-23 |
-| github-actions | ios-simulator | macos-15 | iPhone 17, iOS 26.2 | 3 | 15 | 0 (0.0%) | 85.5 s | n < 20 | 133.2 s | 9.3 s | 2026-11-23 |
+| github-actions | android-emulator | ubuntu-24.04 | pixel_6, Android API 34 | 4 | 20 | 0 (0.0%) | 33.2 s | 38.3 s | 33.8 s | 1.6 s | 2026-11-30 |
+| github-actions | ios-simulator | macos-15 | iPhone 17, iOS 26.2 | 4 | 20 | 0 (0.0%) | 89.3 s | 148.4 s | 167.0 s | 11.7 s | 2026-11-30 |
 
 ## Runs
 
 | Started (UTC) | Provider | Target | Image | Samples | Failed | Boot min | Boot median | Boot max | Setup | Commit | Run | Raw |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-11-30 19:26 | github-actions | ios-simulator | macos15 20261123.0558.1 | 5 | 0 | 89.9 s | 103.9 s | 148.4 s | 24.4 s | `e97901d` | [run](https://github.com/QA-army/open-device-router/actions/runs/46495235617) | [json](results/github-actions/ios-simulator/20261130T192641Z-46495235617.json) |
+| 2026-11-30 19:26 | github-actions | android-emulator | ubuntu24 20261122.23.1 | 5 | 0 | 31.8 s | 32.7 s | 33.5 s | 51.7 s | `e97901d` | [run](https://github.com/QA-army/open-device-router/actions/runs/46495235617) | [json](results/github-actions/android-emulator/20261130T192635Z-46495235617.json) |
 | 2026-11-23 18:23 | github-actions | ios-simulator | macos15 20261118.0550.1 | 5 | 0 | 81.3 s | 88.9 s | 125.4 s | 57.4 s | `a0f09d9` | [run](https://github.com/QA-army/open-device-router/actions/runs/45237856410) | [json](results/github-actions/ios-simulator/20261123T182334Z-45237856410.json) |
 | 2026-11-23 18:23 | github-actions | android-emulator | ubuntu24 20261116.376.1 | 5 | 0 | 32.4 s | 32.8 s | 33.3 s | 51.5 s | `a0f09d9` | [run](https://github.com/QA-army/open-device-router/actions/runs/45237856410) | [json](results/github-actions/android-emulator/20261123T182331Z-45237856410.json) |
 | 2026-11-22 22:32 | github-actions | android-emulator | ubuntu24 20261116.133.1 | 5 | 0 | 32.8 s | 33.2 s | 33.3 s | 50.8 s | `42e23b6` | [run](https://github.com/QA-army/opendevicerouter/actions/runs/45078316652) | [json](results/github-actions/android-emulator/20261122T223259Z-45078316652.json) |
