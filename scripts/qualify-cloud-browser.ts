@@ -9,9 +9,16 @@ import { cdpScreenshot, hyperbrowserCloud, kernelCloud, odrBrowserProvider, type
 import { emptyState, saveState } from "../src/core/ledger.js";
 import { pngSize } from "../src/session/png.js";
 
+// A secret store may hold the key as a single-member JSON object ({"<name>": "<key>"}).
+const keyFrom = (value: string) => {
+  if (!value.trim().startsWith("{")) return value;
+  const members = Object.values(JSON.parse(value) as Record<string, unknown>);
+  if (members.length !== 1 || typeof members[0] !== "string") throw new Error("Key secret must have exactly one string member.");
+  return members[0];
+};
 const clouds: BrowserCloud[] = [];
-if (process.env.KERNEL_API_KEY) clouds.push(kernelCloud(process.env.KERNEL_API_KEY));
-if (process.env.HYPERBROWSER_API_KEY) clouds.push(hyperbrowserCloud(process.env.HYPERBROWSER_API_KEY));
+if (process.env.KERNEL_API_KEY) clouds.push(kernelCloud(keyFrom(process.env.KERNEL_API_KEY)));
+if (process.env.HYPERBROWSER_API_KEY) clouds.push(hyperbrowserCloud(keyFrom(process.env.HYPERBROWSER_API_KEY)));
 if (!clouds.length) { console.error("Set KERNEL_API_KEY and/or HYPERBROWSER_API_KEY."); process.exit(2); }
 
 let failed = false;
