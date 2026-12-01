@@ -185,8 +185,8 @@ runs:
           unset GITHUB_SHA
           export ODR_HARNESS_COMMIT="$observed"
         fi
-        ODR_HOME="$RUNNER_TEMP/odr-home" node "$ODR" "${ARGS[@]}"
-        CODE=$?
+        CODE=0
+        ODR_HOME="$RUNNER_TEMP/odr-home" node "$ODR" "${ARGS[@]}" || CODE=$?
         echo "dir=$OUT" >> "$GITHUB_OUTPUT"
         if [ -f "$OUT/shot.json" ]; then
           echo "ok=$(node -p "require('$OUT/shot.json').ok")" >> "$GITHUB_OUTPUT"
@@ -194,7 +194,7 @@ runs:
         else
           echo "ok=false" >> "$GITHUB_OUTPUT"
         fi
-        exit 0
+        exit "$CODE"
 
     - uses: actions/upload-artifact@v7
       if: always() && steps.shot.outputs.dir != ''

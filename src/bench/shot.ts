@@ -5,8 +5,8 @@ import { VERSION } from "../version.js";
 import { android, ensureSimbenchAvd, findSdk, listAvds, packageOf, startEmulator, waitForBoot, type AndroidSdk, type RunningEmulator } from "./android.js";
 import { benchHarness } from "./env.js";
 import { frameChanged, isAppFrame } from "./frames.js";
-import { bundleIdOf, ios, pickIosTarget } from "./ios.js";
-import { pollFrame } from "./simbench.js";
+import { bundleIdOf, ios, IOS_CLEANUP_UNVERIFIED, pickIosTarget } from "./ios.js";
+import { pollFrame, pollIosFrame } from "./simbench.js";
 import { BOOT_FRAME_TIMEOUT_MS, errorText, SHOT_BOOT_TIMEOUT_MS, FRAME_TIMEOUT_MS, now, since, sleep } from "./util.js";
 
 // `odr shot`: boot a fresh device, install an app, and capture the first frame it draws, then one
@@ -118,29 +118,30 @@ export async function runShot(opts: ShotOptions): Promise<ShotResult> {
     try {
       udid = await ios.create("odr-shot", t);
       await ios.bootWait(udid, SHOT_BOOT_TIMEOUT_MS);
-      // Leave time to retry a stalled simctl capture before the frame deadline.
-      const capture = (remainingMs: number) => ios.screenshot(udid!, Math.min(FRAME_TIMEOUT_MS / 2, remainingMs));
-      const home = await pollFrame(capture, (png) => frameProblem(png) === undefined, BOOT_FRAME_TIMEOUT_MS);
-      res.timings_ms.boot = since(t0);
+      const home = await pollIosFrame(udid, (png) => frameProblem(png) === undefined, BOOT_FRAME_TIMEOUT_MS);
+      res.timings_ms.boot = Math.round(home.at - t0);
       let s = now();
       await ios.install(udid, opts.app);
       res.timings_ms.install = since(s);
       s = now();
       await ios.launch(udid, appId);
       res.timings_ms.launch = since(s);
-      const first = await pollFrame(capture, (png) => isAppFrame(png, home), FRAME_TIMEOUT_MS);
-      res.timings_ms.launch_to_first_frame = since(s);
-      res.timings_ms.run_to_first_frame = since(t0);
-      res.files.first = save("first-frame.png", first);
-      const second = (await settle(() => ios.screenshot(udid!), first)).png;
+      const first = await pollIosFrame(udid, (png) => isAppFrame(png, home.png));
+      res.timings_ms.launch_to_first_frame = Math.round(first.at - s);
+      res.timings_ms.run_to_first_frame = Math.round(first.at - t0);
+      res.files.first = save("first-frame.png", first.png);
+      const second = (await settle(() => ios.screenshot(udid!), first.png)).png;
       res.files.second = save("settled.png", second);
-      res.second_frame = { kind: "settled", changed: frameChanged(first, second, 0.02) };
+      res.second_frame = { kind: "settled", changed: frameChanged(first.png, second, 0.02) };
       res.timings_ms.tap_to_change = null;
       res.ok = true;
     } catch (e) {
       res.error = errorText(e);
     } finally {
-      if (udid) await ios.teardown(udid);
+      if (udid && !await ios.teardown(udid)) {
+        res.ok = false;
+        res.error = res.error ? res.error + ". " + IOS_CLEANUP_UNVERIFIED : IOS_CLEANUP_UNVERIFIED;
+      }
     }
   } else {
     const sdk: AndroidSdk = findSdk();
@@ -221,13 +222,18 @@ export function shotMarkdown(r: ShotResult, imageUrl?: (file: string) => string 
     `### First screenshot: ${r.platform === "ios" ? "iOS" : "Android"} (${dev})`,
     "",
   ];
-  if (!r.ok) {
+  const files = Object.values(r.files).filter(Boolean);
+  if (!r.ok && !files.length) {
     lines.push(`No frame captured: ${r.error ?? "unknown error"}`, "");
   } else {
-    const first = r.files.first && imageUrl?.(r.files.first);
+    if (!r.ok) {
+      lines.push(`Captured ${files.map(file => `\`${file}\``).join(", ")}.`, r.error ?? "Screenshot operation incomplete.", "");
+    }
+    const firstFile = r.files.first ?? r.files.first_change;
+    const first = firstFile && imageUrl?.(firstFile);
     const second = r.files.second && imageUrl?.(r.files.second);
     const label = r.second_frame?.kind === "after_tap" ? (r.second_frame.changed ? "After a centre tap" : "After a centre tap (no visible change in 5 s)") : "Settled";
-    const firstLabel = r.platform === "android" ? "First screen" : "First frame";
+    const firstLabel = r.platform === "android" ? (r.files.first ? "First screen" : "First change") : "First frame";
     if (first || second) {
       lines.push(`| ${firstLabel} | ${label} |`, "| --- | --- |", `| ${first ? `<img src="${first}" width="280">` : "-"} | ${second ? `<img src="${second}" width="280">` : "-"} |`, "");
     }

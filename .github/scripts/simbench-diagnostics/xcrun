@@ -1,0 +1,70 @@
+#!/bin/bash
+# Delegate the original commands unchanged. Observe only devices created by this trial.
+if [[ ${1:-} != simctl || -z ${ODR_SIMBENCH_DIAGNOSTICS:-} || -z ${ODR_SIMBENCH_OWNER:-} ]]; then
+  exec /usr/bin/xcrun "$@"
+fi
+original=("$@")
+shift
+set_args=()
+if [[ ${1:-} == --set ]]; then
+  set_args=(--set "$2")
+  shift 2
+fi
+if [[ ${1:-} == bootstatus && ${3:-} == -b && $# == 3 ]]; then
+  # The timed process writes to a regular file. A slow diagnostic parser cannot hold its pipes open.
+  if [[ -z ${ODR_SIMBENCH_CAPTURE_MAP:-} || ! $2 =~ ^[[:xdigit:]-]{36}$ ]]; then
+    exec /usr/bin/xcrun "${original[@]}"
+  fi
+  spool=$(mktemp "$ODR_SIMBENCH_CAPTURE_MAP/boot.XXXXXXXX") || exec /usr/bin/xcrun "${original[@]}"
+  here=${BASH_SOURCE[0]%/*}
+  python3 "$here/boot.py" "$spool" "$$" "$2" "${set_args[@]}" </dev/null >/dev/null 2>&1 &
+  exec /usr/bin/xcrun "${original[@]}" -d > "$spool"
+fi
+# The boot observer maps only an independently matched UUID and job owner to this private directory.
+if [[ -z ${ODR_SIMBENCH_CAPTURE_MAP:-} || ! ${2:-} =~ ^[[:xdigit:]-]{36}$ ]]; then
+  exec /usr/bin/xcrun "${original[@]}"
+fi
+target=$ODR_SIMBENCH_CAPTURE_MAP/$2
+if [[ ! -f "$target/label" ]]; then
+  exec /usr/bin/xcrun "${original[@]}"
+fi
+if [[ ${1:-} == launch && ${3:-} == dev.odr.fixture && $# == 3 ]]; then
+  : > "$target/launched"
+  exec /usr/bin/xcrun "${original[@]}"
+fi
+if [[ ${1:-} != io || ${3:-} != screenshot || ${4:-} != --type=png || $# != 5 ]]; then
+  exec /usr/bin/xcrun "${original[@]}"
+fi
+phase=boot
+if [[ -f "$target/launched" ]]; then phase=fixture; fi
+start=$SECONDS
+/usr/bin/xcrun "${original[@]}" &
+child=$!
+trap '
+  signal_s=$((SECONDS-start))
+  at_signal=absent
+  [[ -e "$5" ]] && at_signal=empty
+  [[ -s "$5" ]] && at_signal=nonempty
+  kill -TERM "$child" 2>/dev/null || true
+  wait "$child" 2>/dev/null || true
+  retired=absent
+  if [[ -s "$5" ]]; then
+    retired=unavailable
+    /bin/ln "$5" "$target/$phase-terminated-$$.png" 2>/dev/null && retired=$$
+  elif [[ -e "$5" ]]; then
+    retired=empty
+  fi
+  echo "terminated $((SECONDS-start)) $signal_s $at_signal $retired" >> "$target/$phase.counts"
+  trap - TERM
+  kill -TERM "$$"
+' TERM
+wait "$child"
+status=$?
+if [[ $status == 0 ]]; then
+  # Both paths are in the runner's temporary filesystem. Link without copying or decoding on the timed path.
+  /bin/ln -f "$5" "$target/$phase-last.png" 2>/dev/null || true
+  echo "completed $((SECONDS-start))" >> "$target/$phase.counts"
+else
+  echo "failed $((SECONDS-start))" >> "$target/$phase.counts"
+fi
+exit "$status"
