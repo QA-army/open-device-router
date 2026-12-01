@@ -10,7 +10,7 @@ hands:
   kind: cdp-passthrough
   surfaces: [desktop-browser]
   source: https://www.hyperbrowser.ai/docs/sessions/playwright
-  notes: The host supplies a scoped CDP connection through its admitted attempt.
+  notes: The host supplies a scoped CDP connection through its admitted attempt. Sessions also return `liveUrl` to view the session in real time.
 signup:
   required: true
   evidence:
