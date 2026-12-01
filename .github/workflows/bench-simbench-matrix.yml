@@ -19,6 +19,10 @@ on:
         description: Parallel levels on macOS, comma list (empty to skip)
         default: "1,2,4"
         required: false
+      runtime_cache_probe:
+        description: Measure one cold Intel boot after a separately timed Apple runtime cache check
+        type: boolean
+        default: false
       publish:
         description: Commit results to main (only from main)
         type: boolean
@@ -33,30 +37,35 @@ on:
       - "bench/fixtures/**"
       - "bench/select-simulator-xcode.py"
       - ".github/scripts/check-simbench-trial.mjs"
+      - ".github/scripts/simbench-diagnostics/**"
       - ".github/workflows/bench-simbench-matrix.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: bench-simbench-matrix-${{ github.ref }}
+  group: bench-simbench-matrix-${{ github.ref }}-${{ inputs.runtime_cache_probe && 'runtime-cache' || 'stock' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   ODR_HARNESS_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
   COLD: ${{ github.event_name == 'pull_request' && '1' || github.event.inputs.cold || '3' }}
   WARM: ${{ github.event_name == 'pull_request' && '1' || github.event.inputs.warm || '3' }}
-  PARALLEL: ${{ github.event_name == 'schedule' && '1,2,4' || github.event_name == 'pull_request' && '1,2' || github.event.inputs.parallel }}
+  # The PR gate runs single-device iOS on macos-15 only. Standard macos-26 VMs (3 vCPU ARM, 4 vCPU Intel)
+  # missed the 60 s fixture frame or the 240 s cleanup in ~40% of PR jobs on 2026-11-30 with no code
+  # defect, and N=2 never fits on these VMs. macos-26 and the parallel ramp stay in the scheduled and
+  # dispatched measurement, with every failed sample recorded.
+  PARALLEL: ${{ github.event_name == 'schedule' && '1,2,4' || github.event_name == 'pull_request' && '1' || github.event.inputs.parallel }}
   PRICING_URL: https://docs.github.com/en/billing/reference/actions-runner-pricing
 
 jobs:
   ios:
-    name: ios (${{ matrix.runner }}, ${{ matrix.slot }})
+    name: ${{ inputs.runtime_cache_probe && 'Runtime cache measurement on Intel' || format('ios ({0}, {1})', matrix.runner, matrix.slot) }}
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-26, macos-26-intel]
-        slot: [newest, previous]
+        runner: ${{ fromJSON(inputs.runtime_cache_probe && '["macos-26-intel"]' || github.event_name == 'pull_request' && '["macos-15"]' || '["macos-15","macos-26","macos-26-intel"]') }}
+        slot: ${{ fromJSON(inputs.runtime_cache_probe && '["newest"]' || '["newest","previous"]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     env:
@@ -70,6 +79,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Select one cold runtime-cache measurement
+        if: inputs.runtime_cache_probe
+        run: |
+          printf '%s\n' COLD=1 WARM=0 PARALLEL= >> "$GITHUB_ENV"
       - name: Check inputs
         run: |
           [[ "$COLD" =~ ^[1-5]$ ]] || { echo "cold must be 1-5"; exit 1; }
@@ -96,9 +109,18 @@ jobs:
         run: |
           node .github/scripts/check-simbench-trial.mjs --inventory
           node -e 'console.log("ODR_SIMBENCH_OWNER=" + require("node:crypto").randomUUID())' >> "$GITHUB_ENV"
+      - name: Observe owned simulator boot and frame delivery
+        run: |
+          mkdir -p bench/tmp/diagnostics/boot
+          capture_map=$(mktemp -d "${TMPDIR%/}/odr-simbench-captures.XXXXXXXX")
+          echo "ODR_SIMBENCH_CAPTURE_MAP=$capture_map" >> "$GITHUB_ENV"
+          echo "$GITHUB_WORKSPACE/.github/scripts/simbench-diagnostics" >> "$GITHUB_PATH"
+          echo "ODR_SIMBENCH_DIAGNOSTICS=$GITHUB_WORKSPACE/bench/tmp/diagnostics/boot" >> "$GITHUB_ENV"
       - name: SimBench
         env:
           RUNTIMES: ${{ steps.runtimes.outputs.list }}
+          RUNTIME_CACHE_PROBE: ${{ inputs.runtime_cache_probe }}
+          ODR_HOST_ENVIRONMENT: ${{ runner.environment }}
         run: |
           # Standard PR GITHUB_SHA is a generated merge commit. Record the actual checked-out source.
           [[ "$(git rev-parse HEAD)" == "$ODR_HARNESS_COMMIT" ]] || exit 1
@@ -110,17 +132,19 @@ jobs:
             [ -n "$PARALLEL" ] && args+=(--parallel "$PARALLEL")
             developer_dir=$(python3 bench/select-simulator-xcode.py "$rt") || { status=1; continue; }
             echo "$rt uses $developer_dir"
+            if [[ "$RUNTIME_CACHE_PROBE" == true ]]; then
+              DEVELOPER_DIR="$developer_dir" python3 .github/scripts/simbench-diagnostics/runtime-cache.py "$rt" bench/tmp/diagnostics/runtime-cache.json || { status=1; continue; }
+            fi
             # Preserve completed phases if a hosted runner cancels during its parallel ramp.
             diagnostics="bench/tmp/diagnostics/${rt##*.}.log"
             mkdir -p bench/tmp/diagnostics
             set -o pipefail
-            env -u GITHUB_SHA DEVELOPER_DIR="$developer_dir" npm run -s odr -- bench "${args[@]}" | tee >(awk '
+            env -u GITHUB_SHA DEVELOPER_DIR="$developer_dir" node --import tsx .github/scripts/check-simbench-trial.mjs --collect "$out" "$rt" "${args[@]}" | tee >(awk '
               /^  (cold|warm) [0-9]+\/[0-9]+: failed:/ { print $1, $2, "failed"; fflush(); next }
               /^  (cold|warm) [0-9]+\/[0-9]+: (boot |[0-9.]+ s to first frame)/ { print; fflush() }
               /^parallel N=[0-9]+: booting [0-9]+ simulators? at once$/ { print; fflush() }
               /^  [0-9]+\/[0-9]+ ok, median (n\/a|[0-9.]+ s), slowest (n\/a|[0-9.]+ s)$/ { print; fflush() }
             ' > "$diagnostics") || status=1
-            node --import tsx .github/scripts/check-simbench-trial.mjs "$out" "$rt" || status=1
           done
           mkdir -p bench/tmp/cards
           find bench/tmp/out -name '*.png' -exec mv {} bench/tmp/cards/ \;
@@ -128,16 +152,23 @@ jobs:
       - name: Verify task simulators were removed
         if: always() && steps.ownership.outcome == 'success'
         run: node --import tsx .github/scripts/check-simbench-trial.mjs --verify-release
+      - name: Summarize fixture captures and remove temporary pixels
+        if: always() && env.ODR_SIMBENCH_CAPTURE_MAP != ''
+        run: |
+          [[ "$ODR_SIMBENCH_CAPTURE_MAP" == "${TMPDIR%/}"/odr-simbench-captures.* && -d "$ODR_SIMBENCH_CAPTURE_MAP" && ! -L "$ODR_SIMBENCH_CAPTURE_MAP" ]]
+          trap 'rm -rf -- "$ODR_SIMBENCH_CAPTURE_MAP"' EXIT
+          python3 .github/scripts/simbench-diagnostics/boot.py --finish
+          node .github/scripts/simbench-diagnostics/frames.mjs
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: diagnostic-phases-${{ matrix.runner }}-${{ matrix.slot }}-${{ github.run_attempt }}
+          name: ${{ inputs.runtime_cache_probe && 'runtime-cache-environment' || format('diagnostic-phases-{0}-{1}-{2}', matrix.runner, matrix.slot, github.run_attempt) }}
           path: bench/tmp/diagnostics/
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: simbench-${{ matrix.runner }}-${{ matrix.slot }}
+          name: ${{ inputs.runtime_cache_probe && 'runtime-cache-cold-trial' || format('simbench-{0}-{1}', matrix.runner, matrix.slot) }}
           path: bench/tmp/out
           if-no-files-found: warn
       - uses: actions/upload-artifact@v7
@@ -148,6 +179,8 @@ jobs:
           if-no-files-found: ignore
 
   android:
+    name: ${{ inputs.runtime_cache_probe && 'Runtime cache experiment excludes Android' || 'android' }}
+    if: ${{ !inputs.runtime_cache_probe }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -201,8 +234,9 @@ jobs:
           if-no-files-found: ignore
 
   publish:
+    name: ${{ inputs.runtime_cache_probe && 'Runtime cache experiment excludes publication' || 'publish' }}
     needs: [ios, android]
-    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event.inputs.publish == 'true')
+    if: always() && !inputs.runtime_cache_probe && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event.inputs.publish == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
