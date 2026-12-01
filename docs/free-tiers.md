@@ -32,7 +32,8 @@ Every row is vendor-documented: it is what the vendor's own page said on the dat
 | [Anchor Browser](https://anchorbrowser.io) | candidate | 5 credits | Not stated by vendor | Free plan; 5 at once | Unknown | Unknown | [anchorbrowser.io](https://anchorbrowser.io/pricing) | 2026-11-22 |
 | [Browser Use Cloud](https://browser-use.com) | candidate | $1 of usage | One time | Signup credit, one per person; 10 at once | Unknown | Unknown | [browser-use.com](https://browser-use.com/pricing) | 2026-11-22 |
 | [E2B](https://e2b.dev) | candidate | $100 of usage | One time | Hobby plan; 10 at once | No | Unknown | [e2b.dev](https://e2b.dev/pricing) | 2026-12-01 |
-| [Expo EAS simulators](https://expo.dev) | candidate | 60 device minutes | Monthly | Starter ($19/mo) and Production ($199/mo) plans | Unknown | Unknown | [expo.dev](https://expo.dev/pricing) | 2026-12-01 |
+| [Expo EAS simulators](https://expo.dev) | candidate | 60 device minutes | Monthly | Starter plan, $19/mo (paid). The free plan lists simulator minutes as "Coming soon" | Unknown | Unknown | [expo.dev](https://expo.dev/pricing) | 2026-12-01 |
+| [Expo EAS simulators](https://expo.dev) | candidate | 60 device minutes | Monthly | Production plan, $199/mo (paid) | Unknown | Unknown | [expo.dev](https://expo.dev/pricing) | 2026-12-01 |
 | [Hyperbrowser](https://www.hyperbrowser.ai) | candidate | 5,000 credits | Not stated by vendor | Free plan; 1 at once | Unknown | Unknown | [hyperbrowser.ai](https://www.hyperbrowser.ai/pricing) | 2026-11-29 |
 | [Hyperbrowser](https://www.hyperbrowser.ai) | candidate | 18,000 browser minutes | Monthly | Maximum base browser minutes equivalent to 30,000 shared monthly credits; 25 at once | Unknown | Unknown | [hyperbrowser.ai](https://www.hyperbrowser.ai/pricing) | 2026-11-29 |
 | [Kernel](https://www.kernel.sh) | candidate | $5 of usage | Monthly | Free plan, no card needed; 5 at once | No | Unknown | [kernel.sh](https://www.kernel.sh/pricing) | 2026-11-22 |
