@@ -197,7 +197,8 @@ export function freeMinuteSummary(providers: Provider[], state: State, now: Date
       }
       const remaining = left.remaining;
       const minute = MINUTE_UNITS.has(a.unit);
-      const counted = minute && !left.expired && !a.manual_only && Number.isFinite(remaining);
+      // Count only what the router would route to: an unverified renewal is never used.
+      const counted = minute && !left.expired && !a.manual_only && a.type !== "unverified" && Number.isFinite(remaining);
       if (counted) {
         total += remaining;
         by_unit[a.unit] = (by_unit[a.unit] ?? 0) + remaining;

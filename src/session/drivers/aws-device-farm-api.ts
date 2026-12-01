@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
@@ -98,7 +100,12 @@ export function awsCredentialGaps(env: NodeJS.ProcessEnv): string[] {
   if (!env.AWS_DEVICE_FARM_PROJECT_ARN) missing.push("AWS_DEVICE_FARM_PROJECT_ARN");
   const access = Boolean(env.AWS_ACCESS_KEY_ID);
   const secret = Boolean(env.AWS_SECRET_ACCESS_KEY);
-  const other = Boolean(env.AWS_PROFILE) || Boolean(env.AWS_WEB_IDENTITY_TOKEN_FILE) || Boolean(env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI);
+  // The AWS CLI default chain also reads the shared credentials and config files. Only their
+  // presence is checked, never their contents. Instance metadata cannot be confirmed offline.
+  const home = env.HOME ?? "";
+  const shared = [env.AWS_SHARED_CREDENTIALS_FILE, env.AWS_CONFIG_FILE, home && join(home, ".aws", "credentials"), home && join(home, ".aws", "config")]
+    .some(file => Boolean(file) && existsSync(file as string));
+  const other = Boolean(env.AWS_PROFILE) || Boolean(env.AWS_WEB_IDENTITY_TOKEN_FILE) || Boolean(env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI) || shared;
   if (access && secret) return missing;
   if (other && access === secret) return missing;
   if (access !== secret && !other) {

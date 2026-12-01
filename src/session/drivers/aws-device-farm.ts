@@ -12,6 +12,9 @@ import {
   type RemoteSession,
 } from "./aws-device-farm-api.js";
 
+/** Upload processing and session start. AWS documents waits of up to 10 minutes. */
+export const POLL_DEADLINE_MS = 600_000;
+
 // ODR owns a single Device Farm lease. WebdriverIO attaches to the managed endpoint from that lease's
 // IAM-authenticated GetRemoteAccessSession response. https://docs.aws.amazon.com/devicefarm/latest/developerguide/appium-endpoint-interaction.html
 
@@ -150,7 +153,7 @@ export function createAwsDeviceFarmDriver(deps: DeviceFarmDriverDeps = {}): Driv
       const page = await client().listDevices({ arn: projectArn, filters: [
         { attribute: "PLATFORM", operator: "EQUALS", values: [want] },
         { attribute: "DEVICE_TYPE", operator: "EQUALS", values: ["PHYSICAL"] },
-        { attribute: "AVAILABILITY", operator: "EQUALS", values: ["AVAILABLE"] },
+        // AVAILABILITY accepts one value per filter. Keep HIGHLY_AVAILABLE devices by checking it below.
         { attribute: "REMOTE_ACCESS_ENABLED", operator: "EQUALS", values: ["TRUE"] },
       ] }, cursor);
       // The documented DEVICE_TYPE filter establishes physical inventory even when the returned row omits type.
@@ -169,9 +172,10 @@ export function createAwsDeviceFarmDriver(deps: DeviceFarmDriverDeps = {}): Driv
   };
 
   const poll = async (read: () => Promise<string | undefined>, want: string, label: string): Promise<void> => {
-    const deadline = now() + 180_000;
+    // Device Farm can take several minutes to process an upload or start a session.
+    const deadline = now() + POLL_DEADLINE_MS;
     let status: string | undefined;
-    for (let i = 0; i < 73; i++) {
+    for (;;) {
       status = await read();
       if (status === want) return;
       if (status === "FAILED" || status === "ERRORED") throw new Error(`${label} ${status}`);
@@ -351,7 +355,26 @@ export async function sweepDeviceFarm(locator: Locator, env: NodeJS.ProcessEnv, 
   const uploadArn = locator.upload_arn ? String(locator.upload_arn) : "";
   const unverified = (detail: string): ClosureResult => ({ status: "unverified", method: "provider_api", detail });
   if (locator.upload_pending && !uploadArn) return unverified("Device Farm upload identity is unconfirmed");
-  if (locator.session_pending && !sessionArn) return unverified("Device Farm allocation identity is unconfirmed");
+  if (locator.session_pending && !sessionArn) {
+    // Create may have succeeded before its ARN was recorded. Stop a running session with this
+    // reservation's unique name in the owned project; closure stays unverified until it completes.
+    const project = env.AWS_DEVICE_FARM_PROJECT_ARN;
+    const name = locator.session_name ? String(locator.session_name) : "";
+    if (!project || project !== locator.project_arn || !name) return unverified("Device Farm allocation identity is unconfirmed");
+    const found: string[] = [];
+    let token: string | undefined;
+    for (let page = 0; page < 20; page++) {
+      const batch = await client.listRemoteAccessSessions(project, token).catch(() => undefined);
+      if (!batch) return unverified("Device Farm allocation identity is unconfirmed");
+      for (const s of batch.remoteAccessSessions) if (s.name === name && s.arn && projectOwns(project, s.arn, "session")) found.push(s.arn);
+      if (!batch.nextToken) { token = undefined; break; }
+      token = batch.nextToken;
+    }
+    if (token !== undefined) return unverified("Device Farm allocation identity is unconfirmed");
+    if (!found.length) return unverified("Device Farm allocation identity is unconfirmed");
+    for (const arn of found) await client.stopRemoteAccessSession(arn).catch(() => undefined);
+    return unverified("Stopped a pending Device Farm session by its reservation name; closure is unverified");
+  }
   if (!sessionArn && !uploadArn) return { status: "verified", method: "provider_api", detail: "nothing was created" };
   const project = env.AWS_DEVICE_FARM_PROJECT_ARN;
   if (!project || project !== locator.project_arn || (sessionArn && !projectOwns(project, sessionArn, "session"))

@@ -257,6 +257,12 @@ export class OdrSession {
     } catch (error) {
       h.heartbeat_failures++;
       this.#misses++;
+      // The provider already stopped the device because its reserved free minutes ran out.
+      if ((error as { code?: string }).code === "free_minutes_cap" && !h.dropped) {
+        h.dropped = true;
+        h.dropped_reason = `free_minutes_cap: ${(error as Error).message}`;
+        return;
+      }
       if (this.#misses >= 2 && !h.dropped) {
         h.dropped = true;
         h.dropped_reason = `screenshot_lost: ${(error as Error).message}`;

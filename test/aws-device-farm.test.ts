@@ -405,3 +405,22 @@ test("Device Farm sweeper makes no mutation for a foreign project or different d
   }
   assert.ok(!fake.calls.some(c => c.startsWith("stop") || c.startsWith("delete")));
 });
+
+test("Device Farm sweeper stops only an owned pending session found by its reservation name", async () => {
+  const fake = fakeApi();
+  const project = CREDS.AWS_DEVICE_FARM_PROJECT_ARN!;
+  const mine = project.replace(":project:", ":session:") + "/pending";
+  const foreign = project.replace("11111111", "22222222").replace(":project:", ":session:") + "/other";
+  const stopped: string[] = [];
+  fake.api.listRemoteAccessSessions = async () => ({ remoteAccessSessions: [
+    { arn: mine, status: "RUNNING", name: "odr-r_1" }, { arn: foreign, status: "RUNNING", name: "odr-r_1" },
+    { arn: project.replace(":project:", ":session:") + "/else", status: "RUNNING", name: "odr-r_2" },
+  ] });
+  fake.api.stopRemoteAccessSession = async (arn: string) => { stopped.push(arn); return { remoteAccessSession: { arn, status: "STOPPING" } }; };
+  const result = await sweepDeviceFarm({ project_arn: project, session_pending: true, session_name: "odr-r_1" }, CREDS, fake.api);
+  assert.equal(result.status, "unverified");
+  assert.deepEqual(stopped, [mine]);
+  const nameless = await sweepDeviceFarm({ project_arn: project, session_pending: true }, CREDS, fake.api);
+  assert.equal(nameless.status, "unverified");
+  assert.deepEqual(stopped, [mine]);
+});
