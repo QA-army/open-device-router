@@ -16,10 +16,37 @@
       "tier": "ci-verified",
       "platform": "android",
       "where": "ubuntu-24.04",
-      "target": "sdk_gphone64_x86_64, Android 14",
-      "runs": 8,
+      "target": "Android SDK built for x86_64, Android 14",
+      "runs": 1,
       "cold": {
-        "n": 24,
+        "n": 3,
+        "ok": 0,
+        "median_run_to_first_frame_ms": null,
+        "median_boot_ms": null
+      },
+      "warm": null,
+      "tap": null,
+      "parallel_max_n": null,
+      "last_run": "2026-11-23T02:25:52.485Z",
+      "run_urls": [
+        "https://github.com/QA-army/open-device-router/actions/runs/45099915095"
+      ],
+      "raw": [
+        "bench/results/github-actions/session/android/2026-11-23T02-35-40-875Z.json"
+      ]
+    },
+    {
+      "provider": "github-actions",
+      "provider_name": "GitHub-hosted runners",
+      "terms_checked": false,
+      "benchmark": "session",
+      "tier": "ci-verified",
+      "platform": "android",
+      "where": "ubuntu-24.04",
+      "target": "sdk_gphone64_x86_64, Android 14",
+      "runs": 7,
+      "cold": {
+        "n": 21,
         "ok": 12,
         "median_run_to_first_frame_ms": 47953,
         "median_boot_ms": null
@@ -32,7 +59,6 @@
         "https://github.com/QA-army/open-device-router/actions/runs/45094507461",
         "https://github.com/QA-army/open-device-router/actions/runs/45096049615",
         "https://github.com/QA-army/open-device-router/actions/runs/45097304037",
-        "https://github.com/QA-army/open-device-router/actions/runs/45099915095",
         "https://github.com/QA-army/open-device-router/actions/runs/45102486809",
         "https://github.com/QA-army/open-device-router/actions/runs/45104480552",
         "https://github.com/QA-army/open-device-router/actions/runs/45249367190",
@@ -42,7 +68,6 @@
         "bench/results/github-actions/session/android/2026-11-23T01-38-02-375Z.json",
         "bench/results/github-actions/session/android/2026-11-23T01-54-27-312Z.json",
         "bench/results/github-actions/session/android/2026-11-23T02-02-53-142Z.json",
-        "bench/results/github-actions/session/android/2026-11-23T02-35-40-875Z.json",
         "bench/results/github-actions/session/android/2026-11-23T02-58-16-503Z.json",
         "bench/results/github-actions/session/android/2026-11-23T03-19-43-333Z.json",
         "bench/results/github-actions/session/android/2026-11-23T19-37-15-609Z.json",
