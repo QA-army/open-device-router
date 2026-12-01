@@ -84,7 +84,7 @@ These are in the onboarding walk (`odr onboard`). A session driver is built only
 | Cloudflare Browser Rendering | stub | `CLOUDFLARE_API_TOKEN` | [sign up](https://dash.cloudflare.com/sign-up) |
 | Genymotion SaaS | stub | `GENYMOTION_API_TOKEN` | [sign up](https://account.geny.io/signup) |
 | Hyperbrowser | built | none listed | https://www.hyperbrowser.ai |
-| Kernel | stub | none listed | https://www.kernel.sh |
+| Kernel | built | `KERNEL_API_KEY` | https://www.kernel.sh |
 | Kobiton | stub | none listed | [sign up](https://portal.kobiton.com/register) |
 | Mobilerun | stub | none listed | [sign up](https://cloud.mobilerun.ai) |
 | Run Cloud | stub | none listed | https://run.cloud/ |

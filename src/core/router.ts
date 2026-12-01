@@ -186,7 +186,7 @@ function evaluate(
   surface: Surface,
   state: State,
   now: Date,
-  hasHyperbrowserAttempt: boolean,
+  hostedBrowsers: ReadonlySet<string>,
   hasBrowserStackAttempt: boolean,
 ): Candidate {
   const base: Candidate = {
@@ -205,13 +205,14 @@ function evaluate(
   if (req.provider && req.provider !== p.id) return skip("not_selected");
   const connection = state.connections[p.id];
   if (!connection) return skip("not_connected");
-  const scopedBrowser = p.control?.driver === "hyperbrowser";
+  // Hosted cloud browsers (Hyperbrowser, Kernel) need an attempt-scoped driver from the caller.
+  const scopedBrowser = p.control !== undefined && HOSTED_BROWSER_DRIVERS.has(p.control.driver);
   const scopedNative = p.control?.driver === "browserstack";
   if (scopedNative && (!hasBrowserStackAttempt || req.provider !== p.id)) {
     return skip("no_verified_control_path", { detail: "requires a provider-pinned native attempt" });
   }
   if (scopedNative && a.plan !== "app-automate-funded") return skip("other_plan");
-  if (scopedBrowser && !hasHyperbrowserAttempt) {
+  if (scopedBrowser && !hostedBrowsers.has(p.control!.driver)) {
     return skip("no_verified_control_path", { detail: "requires a host-bound browser attempt" });
   }
   if ((a.plan ?? undefined) !== (connection.plan ?? undefined)) {
@@ -321,7 +322,12 @@ function rank(c: Candidate): number {
   return i === -1 ? TYPE_ORDER.length : i;
 }
 
-export function route(req: RouteRequest, providers: Provider[], state: State, now: Date = new Date(), hasHyperbrowserAttempt = false, hasBrowserStackAttempt = false): Decision {
+/** Control drivers for hosted cloud browsers. Each is only routable with a caller-supplied driver. */
+export const HOSTED_BROWSER_DRIVERS: ReadonlySet<string> = new Set(["hyperbrowser", "kernel"]);
+
+export function route(req: RouteRequest, providers: Provider[], state: State, now: Date = new Date(), hostedBrowserAttempts: boolean | Iterable<string> = false, hasBrowserStackAttempt = false): Decision {
+  // `true` keeps the earlier meaning: a host-bound Hyperbrowser attempt is available.
+  const hostedBrowsers = new Set(hostedBrowserAttempts === true ? ["hyperbrowser"] : hostedBrowserAttempts === false ? [] : hostedBrowserAttempts);
   if (!(req.minutes > 0)) throw new Error("minutes must be greater than 0");
   if (req.parallel !== undefined && !(Number.isInteger(req.parallel) && req.parallel >= 1)) {
     throw new Error("parallel must be a whole number of at least 1");
@@ -330,7 +336,7 @@ export function route(req: RouteRequest, providers: Provider[], state: State, no
   const surface = resolveSurface(req);
   const considered: Candidate[] = [];
   for (const p of providers) {
-    p.allowances.forEach((a, i) => considered.push(evaluate(p, i, a, req, surface, state, now, hasHyperbrowserAttempt, hasBrowserStackAttempt)));
+    p.allowances.forEach((a, i) => considered.push(evaluate(p, i, a, req, surface, state, now, hostedBrowsers, hasBrowserStackAttempt)));
   }
   const eligible = considered
     .filter((c) => c.eligible)
