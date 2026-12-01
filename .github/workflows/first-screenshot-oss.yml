@@ -22,7 +22,8 @@ env:
 jobs:
   ios:
     name: ios (${{ matrix.app.name }})
-    runs-on: macos-26
+    # PR gate on macos-15 (deterministic); manual dispatch keeps measuring macos-26.
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-15' || 'macos-26' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false

@@ -51,7 +51,11 @@ env:
   ODR_HARNESS_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
   COLD: ${{ github.event_name == 'pull_request' && '1' || github.event.inputs.cold || '3' }}
   WARM: ${{ github.event_name == 'pull_request' && '1' || github.event.inputs.warm || '3' }}
-  PARALLEL: ${{ github.event_name == 'schedule' && '1,2,4' || github.event_name == 'pull_request' && '1,2' || github.event.inputs.parallel }}
+  # The PR gate runs single-device iOS on macos-15 only. Standard macos-26 VMs (3 vCPU ARM, 4 vCPU Intel)
+  # missed the 60 s fixture frame or the 240 s cleanup in ~40% of PR jobs on 2026-11-30 with no code
+  # defect, and N=2 never fits on these VMs. macos-26 and the parallel ramp stay in the scheduled and
+  # dispatched measurement, with every failed sample recorded.
+  PARALLEL: ${{ github.event_name == 'schedule' && '1,2,4' || github.event_name == 'pull_request' && '1' || github.event.inputs.parallel }}
   PRICING_URL: https://docs.github.com/en/billing/reference/actions-runner-pricing
 
 jobs:
@@ -60,7 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON(inputs.runtime_cache_probe && '["macos-26-intel"]' || '["macos-15","macos-26","macos-26-intel"]') }}
+        runner: ${{ fromJSON(inputs.runtime_cache_probe && '["macos-26-intel"]' || github.event_name == 'pull_request' && '["macos-15"]' || '["macos-15","macos-26","macos-26-intel"]') }}
         slot: ${{ fromJSON(inputs.runtime_cache_probe && '["newest"]' || '["newest","previous"]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120

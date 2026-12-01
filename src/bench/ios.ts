@@ -1,4 +1,4 @@
-import { closeSync, fstatSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, watch } from "node:fs";
+import { closeSync, fstatSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, watch } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -10,6 +10,13 @@ import { BOOT_TIMEOUT_MS, FRAME_POLL_MS, FRAME_TIMEOUT_MS, compareVersions, sh, 
 export interface IosTarget {
   runtime: { identifier: string; version: string; buildversion?: string; name?: string };
   type: { identifier: string; name: string };
+}
+
+/** A screenshot command reached its own deadline without writing any image bytes. */
+export class IosScreenshotStalled extends Error {
+  constructor() {
+    super("Simulator screenshot produced no bytes before its deadline");
+  }
 }
 
 export class IosBootTimeout extends Error {
@@ -200,9 +207,16 @@ export async function readScreenshot(udid: string, timeout: number, signal?: Abo
     } catch {
       // Filesystems that cannot be watched still timestamp the image on successful command exit.
     }
-    await sh("xcrun", ["simctl", "io", udid, "screenshot", "--type=png", file], {
-      timeout: timeout + SCREENSHOT_CLOSE_MS, signal: commandSignal,
-    });
+    try {
+      await sh("xcrun", ["simctl", "io", udid, "screenshot", "--type=png", file], {
+        timeout: timeout + SCREENSHOT_CLOSE_MS, signal: commandSignal,
+      });
+    } catch (error) {
+      let bytes = 0;
+      try { bytes = statSync(file).size; } catch { /* never created */ }
+      if (controller.signal.aborted && !signal?.aborted && bytes === 0) throw new IosScreenshotStalled();
+      throw error;
+    }
     const png = readFileSync(file);
     return observed && observed.png.equals(png) ? observed : { png, at: performance.now() };
   } finally {
@@ -255,7 +269,8 @@ export async function captureIosFrame(
     try {
       return await Promise.any(reads);
     } catch (error) {
-      throw error instanceof AggregateError ? error.errors.at(-1) : error;
+      // A read that failed for another reason outranks a stalled transport.
+      throw error instanceof AggregateError ? (error.errors.find(e => !(e instanceof IosScreenshotStalled)) ?? error.errors.at(-1)) : error;
     }
   } finally {
     controller.abort();
