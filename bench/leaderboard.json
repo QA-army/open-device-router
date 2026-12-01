@@ -254,6 +254,24 @@
       "rows_withheld": 0
     },
     {
+      "id": "e2b",
+      "name": "E2B",
+      "benchmark_publication": "unknown",
+      "status": "terms_unchecked",
+      "terms_checked": false,
+      "terms_url": null,
+      "rows_withheld": 0
+    },
+    {
+      "id": "expo-eas",
+      "name": "Expo EAS simulators",
+      "benchmark_publication": "unknown",
+      "status": "terms_unchecked",
+      "terms_checked": false,
+      "terms_url": null,
+      "rows_withheld": 0
+    },
+    {
       "id": "genymotion-saas",
       "name": "Genymotion SaaS",
       "benchmark_publication": "unknown",
@@ -299,6 +317,15 @@
       "rows_withheld": 0
     },
     {
+      "id": "lightpanda",
+      "name": "Lightpanda",
+      "benchmark_publication": "unknown",
+      "status": "terms_unchecked",
+      "terms_checked": false,
+      "terms_url": null,
+      "rows_withheld": 0
+    },
+    {
       "id": "limrun",
       "name": "Limrun",
       "benchmark_publication": "no_clause_found",
@@ -319,6 +346,15 @@
     {
       "id": "mobilerun",
       "name": "Mobilerun",
+      "benchmark_publication": "unknown",
+      "status": "terms_unchecked",
+      "terms_checked": false,
+      "terms_url": null,
+      "rows_withheld": 0
+    },
+    {
+      "id": "notte",
+      "name": "Notte",
       "benchmark_publication": "unknown",
       "status": "terms_unchecked",
       "terms_checked": false,
@@ -350,6 +386,15 @@
       "status": "terms_unchecked",
       "terms_checked": false,
       "terms_url": "https://saucelabs.com/doc/terms-of-service",
+      "rows_withheld": 0
+    },
+    {
+      "id": "smol-machines",
+      "name": "smol machines",
+      "benchmark_publication": "unknown",
+      "status": "terms_unchecked",
+      "terms_checked": false,
+      "terms_url": null,
       "rows_withheld": 0
     },
     {
