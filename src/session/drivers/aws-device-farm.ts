@@ -230,6 +230,8 @@ export function createAwsDeviceFarmDriver(deps: DeviceFarmDriverDeps = {}): Driv
       sessionName = `odr-${ctx.reservation}`;
       uncertainSession = true;
       ctx.onLocator(locator());
+      // Count from the create request: pending time and a session that later fails identity checks may bill.
+      startedAt = now();
       const created = await client().createRemoteAccessSession({
         projectArn,
         deviceArn,
@@ -251,7 +253,6 @@ export function createAwsDeviceFarmDriver(deps: DeviceFarmDriverDeps = {}): Driv
         throw new Error("Device Farm did not confirm the selected physical device for this session");
       }
       controls = deps.controls ? deps.controls(live) : await attachDeviceFarmAppium(appium!, live, ctx.build?.app_id);
-      startedAt = now();
       const reported = live.device;
       return {
         device: {

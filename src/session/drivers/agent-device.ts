@@ -44,7 +44,7 @@ class AgentDeviceDriver implements Driver {
   #released = false;
   #binding?: LocalAgentDeviceBinding;
   #attachable = false;
-  #localOwner?: { key: string; reservation: string; model: string };
+  #localOwner?: { key: string; reservation: string; model: string; device: string };
   #closeReport?: { released?: boolean; closed?: boolean };
 
   async allocate(ctx: AllocateContext): Promise<Allocated> {
@@ -105,10 +105,10 @@ class AgentDeviceDriver implements Driver {
     const pinned = this.#attachable ? await this.#selectStoppedDevice(wanted) : undefined;
     if (pinned) {
       const key = localDeviceLockKey(this.#platform, this.#platform === "ios" ? pinned.id : pinned.name);
-      Object.assign(locator, { binding_key: key, binding_reservation: ctx.reservation, binding_model: pinned.name });
+      Object.assign(locator, { binding_key: key, binding_reservation: ctx.reservation, binding_model: pinned.name, binding_device: pinned.id });
       ctx.onLocator(locator);
       lockLocalDevice(key, ctx.reservation);
-      this.#localOwner = { key, reservation: ctx.reservation, model: pinned.name };
+      this.#localOwner = { key, reservation: ctx.reservation, model: pinned.name, device: pinned.id };
       // Repeat the precheck after taking the lock, since another worker could have booted meanwhile.
       if ((await this.#selectStoppedDevice(wanted)).id !== pinned.id) throw new Error("The selected local device changed before boot.");
     }
@@ -296,7 +296,15 @@ class AgentDeviceDriver implements Driver {
   async verifyClosed(): Promise<ClosureResult> {
     const r = this.#closeReport ?? {};
     if (!this.#host) return { status: "verified", method: "driver", detail: "no daemon was started" };
-    if (this.#bootPending) return unresolvedBootClosure();
+    if (this.#bootPending) {
+      // A pinned device was stopped when this reservation locked it, so whatever runs now came from this boot.
+      const owner = this.#localOwner;
+      if (owner && await stopPendingLocalBoot(this.#platform, owner.device, owner.model)) {
+        unlockLocalDevice(owner.key, owner.reservation);
+        return { status: "verified", method: "driver", detail: "boot did not complete; the pinned local device is off" };
+      }
+      return unresolvedBootClosure();
+    }
     if (this.#lease && r.released !== true) return { status: "unverified", method: "driver", detail: "lease release not confirmed" };
     if (r.closed === false) return { status: "unverified", method: "driver", detail: "daemon shutdown pending" };
     if (this.#bootedByUs && this.#deviceId) {
@@ -316,6 +324,40 @@ class AgentDeviceDriver implements Driver {
   handle(): Record<string, unknown> {
     return { session: this.#session, device_id: this.#deviceId, lease_id: this.#lease?.leaseId };
   }
+}
+
+/** Stop the pinned device a failed boot may have started, and confirm it is off. */
+async function stopPendingLocalBoot(platform: "ios" | "android", device: string, model: string): Promise<boolean> {
+  if (platform === "ios") {
+    await run("xcrun", ["simctl", "shutdown", device]).catch(() => undefined);
+    for (let i = 0; i < 30; i += 1) {
+      const off = await deviceIsOff("ios", device, model);
+      if (off === true) return true;
+      if (off === undefined) return false;
+      await delay(2000);
+    }
+    return false;
+  }
+  // Android: the pinned AVD name identifies the emulator; its serial was never returned.
+  for (let i = 0; i < 30; i += 1) {
+    let serials: string[];
+    try {
+      const { stdout } = await run("adb", ["devices"]);
+      serials = stdout.split("\n").map(line => line.trim().split(/\s+/)[0] ?? "").filter(id => /^emulator-\d+$/.test(id));
+    } catch {
+      return false;
+    }
+    const mine: string[] = [];
+    for (const serial of serials) {
+      const name = await androidAvdName(serial).catch(() => undefined);
+      if (name === undefined) return false;
+      if (name === model) mine.push(serial);
+    }
+    if (!mine.length) return true;
+    for (const serial of mine) await run("adb", ["-s", serial, "emu", "kill"]).catch(() => undefined);
+    await delay(2000);
+  }
+  return false;
 }
 
 function unresolvedBootClosure(): ClosureResult {
@@ -363,7 +405,13 @@ async function sweep(locator: Locator, env: NodeJS.ProcessEnv): Promise<ClosureR
       ? { status: "unverified", method: "driver", detail: "local device ownership could not be confirmed" }
       : { status: "verified", method: "driver", detail: "no local device was booted by this reservation" };
   }
-  if (locator.boot_pending === true) return unresolvedBootClosure();
+  if (locator.boot_pending === true) {
+    if (native && typeof locator.binding_device === "string" && await stopPendingLocalBoot(platform, locator.binding_device, native.model)) {
+      unlockLocalDevice(native.key, native.reservation);
+      return { status: "verified", method: "driver", detail: "boot did not complete; the pinned local device is off" };
+    }
+    return unresolvedBootClosure();
+  }
   if (!locator.device_id || locator.booted_by_odr !== true) {
     if (native) unlockLocalDevice(native.key, native.reservation);
     return { status: "verified", method: "driver", detail: "odr did not boot this device; left running" };

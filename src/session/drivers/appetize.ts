@@ -194,6 +194,7 @@ class AppetizeDriver implements Driver {
   #target?: string;
   #uploaded = false;
   #sessionHash?: string;
+  #unattributedStart = false;
   #startedAt = new Date();
   #platform: "ios" | "android" = "ios";
   #handle: Record<string, unknown> = {};
@@ -273,10 +274,13 @@ class AppetizeDriver implements Driver {
       started = await this.#start([...args, "--force"]);
     }
     // The CLI sessionId names a local daemon. Only a provider-issued identity can identify a lease on a shared target.
-    if (!retried && started.record.sessionId === this.#sid) {
+    if (started.record.sessionId === this.#sid) {
       this.#sessionHash = sessionHash(started.record.sessionToken);
-      if (this.#sessionHash) ctx.onLocator({ ...locator, provider_session_hash: this.#sessionHash });
+      if (this.#sessionHash) ctx.onLocator({ ...locator, provider_session_hash: this.#sessionHash, ...(retried ? { start_retried: true } : {}) });
     }
+    // A start that failed its handshake may still have opened a provider session. On a shared
+    // target only the retried session can be identified, so closure of the first stays unproven.
+    this.#unattributedStart = retried && !this.#uploaded;
     const { sessionToken: _privateToken, ...handle } = started.record;
     this.#handle = handle;
     const p = started.phases;
@@ -429,7 +433,11 @@ class AppetizeDriver implements Driver {
 
   async verifyClosed(): Promise<ClosureResult> {
     if (!this.#home) return { status: "verified", method: "none", detail: "no session was started" };
-    return closedAtProvider(this.#env, this.#startedAt, this.#historyOwner(), this.#daemonsLeft, (r) => (this.#row = r));
+    const closure = await closedAtProvider(this.#env, this.#startedAt, this.#historyOwner(), this.#daemonsLeft, (r) => (this.#row = r));
+    if (closure.status === "verified" && this.#unattributedStart) {
+      return { status: "unverified", method: "provider_api", detail: "the retried session closed; a session from the failed first start on this shared target cannot be attributed" };
+    }
+    return closure;
   }
 
   async providerMinutes(): Promise<number | undefined> {
