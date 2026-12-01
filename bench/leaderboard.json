@@ -290,6 +290,15 @@
       "rows_withheld": 0
     },
     {
+      "id": "kobiton",
+      "name": "Kobiton",
+      "benchmark_publication": "unknown",
+      "status": "terms_unchecked",
+      "terms_checked": false,
+      "terms_url": "https://kobiton.com/service-subscription-agreement/",
+      "rows_withheld": 0
+    },
+    {
       "id": "limrun",
       "name": "Limrun",
       "benchmark_publication": "no_clause_found",
@@ -308,12 +317,30 @@
       "rows_withheld": 0
     },
     {
+      "id": "mobilerun",
+      "name": "Mobilerun",
+      "benchmark_publication": "unknown",
+      "status": "terms_unchecked",
+      "terms_checked": false,
+      "terms_url": null,
+      "rows_withheld": 0
+    },
+    {
       "id": "revyl",
       "name": "Revyl",
       "benchmark_publication": "no_clause_found",
       "status": "notify_vendor_first",
       "terms_checked": true,
       "terms_url": "https://revyl.com/terms",
+      "rows_withheld": 0
+    },
+    {
+      "id": "run-cloud",
+      "name": "Run Cloud",
+      "benchmark_publication": "unknown",
+      "status": "terms_unchecked",
+      "terms_checked": false,
+      "terms_url": null,
       "rows_withheld": 0
     },
     {
