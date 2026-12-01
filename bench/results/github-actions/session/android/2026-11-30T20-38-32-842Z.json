@@ -1,0 +1,196 @@
+{
+  "schema": "odr.bench.session/v1",
+  "provider": "github-actions",
+  "platform": "android",
+  "measurement": "session",
+  "odr_version": "0.1.0",
+  "started_at": "2026-11-30T20:32:34.385Z",
+  "finished_at": "2026-11-30T20:38:32.842Z",
+  "harness": {
+    "repository": "QA-army/open-device-router",
+    "commit": "137a59cf432c9feaa3be1f1c047ed26ff798684d",
+    "script": "bench/runners/session.mjs",
+    "run_url": "https://github.com/QA-army/open-device-router/actions/runs/46506797680"
+  },
+  "environment": {
+    "runner_label": "ubuntu-24.04",
+    "image_os": "ubuntu24",
+    "image_version": "20261122.23.1",
+    "os": "linux",
+    "os_release": "7.0.0-1018-aws",
+    "arch": "x64",
+    "cpu_model": "Intel(R) Xeon(R) 6975P-C",
+    "cpu_count": 4,
+    "memory_gb": 15.3,
+    "tools": {
+      "node": "v22.23.5",
+      "runner_prepared": "no",
+      "agent-device": "0.21.41",
+      "@appetize/cli": "not installed"
+    }
+  },
+  "request": {
+    "provider": "github-actions",
+    "platform": "android",
+    "build_format": "apk",
+    "needs": [
+      "screenshot",
+      "tap"
+    ],
+    "minutes": 6,
+    "require_control": true,
+    "spend": {
+      "mode": "free-only"
+    }
+  },
+  "build": {
+    "format": "apk",
+    "file": "odr-fixture.apk"
+  },
+  "samples": [
+    {
+      "n": 1,
+      "outcome": "ok",
+      "timings_ms": {
+        "queue": 92,
+        "allocate": 36178,
+        "install": 4659,
+        "launch": 7697,
+        "first_frame": 714,
+        "run_to_first_frame": 49342,
+        "teardown": 6867,
+        "session": 73425
+      },
+      "hold": {
+        "seconds": 60,
+        "screenshots_ok": 12,
+        "screenshots_failed": 0,
+        "max_gap_ms": 5435
+      },
+      "tap_ms": 289,
+      "tap_frame_change": 0.848,
+      "receipt_id": "r_f6cdf5983f209a83",
+      "route": {
+        "provider": "github-actions",
+        "profile": "gha-ubuntu-pixel6-api34",
+        "surface": "android-emulator"
+      },
+      "device": {
+        "provider": "github-actions",
+        "platform": "android",
+        "kind": "emulator",
+        "model": "sdk_gphone64_x86_64",
+        "os_version": "14",
+        "provider_device": "odr_pixel_6",
+        "device_id": "emulator-5554",
+        "confirmed_by": "driver"
+      },
+      "health": {
+        "heartbeats": 3,
+        "heartbeat_failures": 0,
+        "screenshots_ok": 18,
+        "screenshots_failed": 0,
+        "dropped": false
+      },
+      "closure": "verified",
+      "closure_method": "driver",
+      "closure_detail": "session closed, daemon closed"
+    },
+    {
+      "n": 2,
+      "outcome": "ok",
+      "timings_ms": {
+        "queue": 97,
+        "allocate": 34728,
+        "install": 6002,
+        "launch": 6751,
+        "first_frame": 740,
+        "run_to_first_frame": 48320,
+        "teardown": 4940,
+        "session": 70646
+      },
+      "hold": {
+        "seconds": 60,
+        "screenshots_ok": 12,
+        "screenshots_failed": 0,
+        "max_gap_ms": 5372
+      },
+      "tap_ms": 213,
+      "tap_frame_change": 0.848,
+      "receipt_id": "r_42761b080aff7726",
+      "route": {
+        "provider": "github-actions",
+        "profile": "gha-ubuntu-pixel6-api34",
+        "surface": "android-emulator"
+      },
+      "device": {
+        "provider": "github-actions",
+        "platform": "android",
+        "kind": "emulator",
+        "model": "sdk_gphone64_x86_64",
+        "os_version": "14",
+        "provider_device": "odr_pixel_6",
+        "device_id": "emulator-5554",
+        "confirmed_by": "driver"
+      },
+      "health": {
+        "heartbeats": 3,
+        "heartbeat_failures": 0,
+        "screenshots_ok": 18,
+        "screenshots_failed": 0,
+        "dropped": false
+      },
+      "closure": "verified",
+      "closure_method": "driver",
+      "closure_detail": "session closed, daemon closed"
+    },
+    {
+      "n": 3,
+      "outcome": "ok",
+      "timings_ms": {
+        "queue": 103,
+        "allocate": 36092,
+        "install": 2400,
+        "launch": 5645,
+        "first_frame": 1086,
+        "run_to_first_frame": 45329,
+        "teardown": 4914,
+        "session": 71139
+      },
+      "hold": {
+        "seconds": 60,
+        "screenshots_ok": 12,
+        "screenshots_failed": 0,
+        "max_gap_ms": 5359
+      },
+      "tap_ms": 213,
+      "tap_frame_change": 0.848,
+      "receipt_id": "r_4d6189f7d6390df5",
+      "route": {
+        "provider": "github-actions",
+        "profile": "gha-ubuntu-pixel6-api34",
+        "surface": "android-emulator"
+      },
+      "device": {
+        "provider": "github-actions",
+        "platform": "android",
+        "kind": "emulator",
+        "model": "sdk_gphone64_x86_64",
+        "os_version": "14",
+        "provider_device": "odr_pixel_6",
+        "device_id": "emulator-5554",
+        "confirmed_by": "driver"
+      },
+      "health": {
+        "heartbeats": 3,
+        "heartbeat_failures": 0,
+        "screenshots_ok": 18,
+        "screenshots_failed": 0,
+        "dropped": false
+      },
+      "closure": "verified",
+      "closure_method": "driver",
+      "closure_detail": "session closed, daemon closed"
+    }
+  ]
+}

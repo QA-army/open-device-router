@@ -4,7 +4,7 @@
 
 One call gets your agent or test runner an iOS Simulator or Android device from your own machine, a free GitHub runner, or a device cloud you already have an account with. It installs your build, waits until the screen can be captured, hands you screenshot, tap, type, swipe and key input, then releases the device and proves it closed. Every session ends with a machine-readable receipt.
 
-[Quick start](#quick-start) · [Get keys](docs/keys.md) · [SDK](#sdk) · [Midscene](#midscene) · [Benchmarks](bench/RESULTS.md) · [For agents](#for-agents) · [Roadmap](ROADMAP.md)
+[Quick start](#quick-start) · [Get keys](docs/keys.md) · [SDK](#sdk) · [Midscene](#midscene) · [Benchmarks](bench/RESULTS.md) · [For agents](#for-agents) · [Soul](SOUL.md) · [Roadmap](ROADMAP.md)
 
 > **Pre-release (0.1.0).** Not on npm yet; install from this repository. What is measured and what is only vendor-documented is labelled throughout.
 
@@ -15,8 +15,8 @@ One call gets your agent or test runner an iOS Simulator or Android device from 
 
 | Where | Device | Sessions (OK + closed) | Run to first frame, median | Screenshot misses while held | Last run |
 | --- | --- | --- | --- | --- | --- |
-| GitHub-hosted runner (ubuntu-24.04) | sdk_gphone64_x86_64, Android 14 | 6 of 18 across 6 run(s) | 47.3 s | 0 of 105 | 2026-11-23 |
-| GitHub-hosted runner (macos-15) | iPhone 17, iOS 26.0.1 | 13 of 18 across 6 run(s) | 160.2 s | 0 of 103 | 2026-11-23 |
+| GitHub-hosted runner (ubuntu-24.04) | sdk_gphone64_x86_64, Android 14 | 12 of 24 across 8 run(s) | 48.0 s | 0 of 177 | 2026-11-30 |
+| GitHub-hosted runner (macos-15) | iPhone 17, iOS 26.0.1 | 16 of 21 across 7 run(s) | 162.4 s | 0 of 126 | 2026-11-23 |
 
 Small samples; read the limits in the method page. Cloud providers are not in this table until their terms allow publication.
 <!-- MEASURED:END -->
@@ -163,7 +163,8 @@ Cloud results are published only when the provider's terms allow it; until then 
 
 ## For agents
 
-- Operating guide: [AGENTS.md](AGENTS.md) · Machine summary: [llms.txt](llms.txt) · Keys: [docs/keys.md](docs/keys.md) or `odr keys --all`
+- Soul & operating guide: [SOUL.md](SOUL.md) · [AGENTS.md](AGENTS.md) · Machine summary: [llms.txt](llms.txt) · Keys: [docs/keys.md](docs/keys.md) or `odr keys --all`
+- MCP: `odr mcp` is a read-only stdio server with `plan_route`, `read_ledger` and `list_providers`. Setup and the no-Mac routes: [docs/agents-without-a-mac.md](docs/agents-without-a-mac.md).
 - Machine-readable output: `odr plan --json`, `odr run --json`, `odr providers --json`, `odr status --json`.
 - Receipt schema: [schema/receipt.schema.json](schema/receipt.schema.json).
 - Always release: use `withSession`, or `odr run -- <cmd>`, and run `odr sweep` at the start of CI jobs.
@@ -178,8 +179,10 @@ Cloud results are published only when the provider's terms allow it; until then 
 
 The most useful contribution is a correction to a provider entry, with a link to the vendor page. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## License and affiliation
+## Ecosystem, license, and affiliation
 
-MIT. Maintained by [QA.army](https://www.qa.army). OpenDeviceRouter decides where a session runs and keeps it alive. Deciding which journeys to test and turning evidence into findings is QA.army's product and is not in this repository.
+MIT. Built by [Perirun](https://perirun.com) and maintained by [QA.army](https://www.qa.army) ([opendevicerouter.com](https://opendevicerouter.com)).
+
+OpenDeviceRouter stands alone as a `$0` session router for any coding agent or runner, and serves as the first-class device/browser routing layer inside the MIT self-hosted [QA-army/qa.army](https://github.com/QA-army/qa.army) platform alongside [QA-army/cli](https://github.com/QA-army/cli), [QA-army/mcp](https://github.com/QA-army/mcp), and [QA-army/skills](https://github.com/QA-army/skills). OpenDeviceRouter decides where a session runs, keeps it alive, and proves closure (`odr.receipt/v1`); orchestrating durable Test workflows, run memory, PR gates, and human-reviewed draft fix PRs belongs to `qa.army` (self-hosted MIT and Cloud) and [Perirun](https://perirun.com) (air-gapped enterprise perimeters).
 
 Not affiliated with, sponsored by, or endorsed by any provider or tool named here. Product names are used only to identify the services described.

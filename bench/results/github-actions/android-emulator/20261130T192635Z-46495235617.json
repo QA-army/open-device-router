@@ -1,0 +1,76 @@
+{
+  "schema": "odr.bench.result/v1",
+  "provider": "github-actions",
+  "target": "android-emulator",
+  "measurement": "cold-boot",
+  "started_at": "2026-11-30T19:26:35.106Z",
+  "finished_at": "2026-11-30T19:30:22.295Z",
+  "harness": {
+    "repository": "QA-army/open-device-router",
+    "commit": "e97901d2771ca7f7a9cf2b4acfff782bdcb9ea2b",
+    "script": "bench/runners/android-emulator.mjs",
+    "run_url": "https://github.com/QA-army/open-device-router/actions/runs/46495235617"
+  },
+  "environment": {
+    "runner_label": "ubuntu-24.04",
+    "image_os": "ubuntu24",
+    "image_version": "20261122.23.1",
+    "os": "linux",
+    "os_release": "7.0.0-1020-azure",
+    "arch": "x64",
+    "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+    "cpu_count": 4,
+    "memory_gb": 15.6,
+    "tools": {
+      "emulator": "37.3.10",
+      "kvm": "present",
+      "node": "v22.23.5"
+    }
+  },
+  "device": {
+    "name": "pixel_6",
+    "os_version": "Android API 34",
+    "details": {
+      "system_image": "system-images;android-34;google_apis;x86_64",
+      "flags": "-no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -gpu swiftshader_indirect"
+    }
+  },
+  "setup_ms": 51731,
+  "samples": [
+    {
+      "index": 0,
+      "ok": true,
+      "boot_ms": 33093,
+      "first_frame_ms": 34183,
+      "teardown_ms": 1664
+    },
+    {
+      "index": 1,
+      "ok": true,
+      "boot_ms": 33535,
+      "first_frame_ms": 34746,
+      "teardown_ms": 2072
+    },
+    {
+      "index": 2,
+      "ok": true,
+      "boot_ms": 32306,
+      "first_frame_ms": 32983,
+      "teardown_ms": 1493
+    },
+    {
+      "index": 3,
+      "ok": true,
+      "boot_ms": 31783,
+      "first_frame_ms": 32106,
+      "teardown_ms": 1537
+    },
+    {
+      "index": 4,
+      "ok": true,
+      "boot_ms": 32709,
+      "first_frame_ms": 33175,
+      "teardown_ms": 1425
+    }
+  ]
+}

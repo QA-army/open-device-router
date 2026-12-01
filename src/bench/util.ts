@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -6,9 +7,15 @@ import { promisify } from "node:util";
 
 const execFileP = promisify(execFile);
 
+// Each CLI invocation owns its cancellation signal. Concurrent library users have separate scopes.
+export const iosBenchmark = new AsyncLocalStorage<{ signal: AbortSignal; owner: string; allocations: Map<string, string | undefined> }>();
+
+export const FRAME_POLL_MS = 250;
 export const STEP_TIMEOUT_MS = 10 * 60_000;
 /** A boot that has not completed by this point counts as a failed sample. */
 export const BOOT_TIMEOUT_MS = 5 * 60_000;
+/** `odr shot` is not a benchmark, so it waits longer: a busy macos-26 runner took over 5 min to boot one Simulator. */
+export const SHOT_BOOT_TIMEOUT_MS = 10 * 60_000;
 /** How long to wait for the app's first frame after launch, or for a tap to change the frame. */
 export const FRAME_TIMEOUT_MS = 60_000;
 /**
@@ -18,13 +25,21 @@ export const FRAME_TIMEOUT_MS = 60_000;
  */
 export const BOOT_FRAME_TIMEOUT_MS = 180_000;
 
-export async function sh(cmd: string, args: string[], opts: { timeout?: number; env?: NodeJS.ProcessEnv } = {}): Promise<string> {
+export async function sh(cmd: string, args: string[], opts: { timeout?: number; env?: NodeJS.ProcessEnv; signal?: AbortSignal } = {}): Promise<string> {
   const timeout = opts.timeout ?? STEP_TIMEOUT_MS;
+  const trialSignal = iosBenchmark.getStore()?.signal;
+  trialSignal?.throwIfAborted();
+  const signal = trialSignal && opts.signal ? AbortSignal.any([trialSignal, opts.signal]) : trialSignal ?? opts.signal;
+  const command = execFileP(cmd, args, { timeout, maxBuffer: 64 * 1024 * 1024, env: opts.env ?? process.env, signal });
+  // Abort rejects the promise before the process closes. Keep its temporary output until it exits.
+  const closed = signal && new Promise<void>(resolve => command.child.once("close", () => resolve()));
   try {
-    const { stdout } = await execFileP(cmd, args, { timeout, maxBuffer: 64 * 1024 * 1024, env: opts.env ?? process.env });
+    const { stdout } = await command;
     return String(stdout).trim();
   } catch (e) {
     throw withTimeoutNote(e, timeout);
+  } finally {
+    if (closed) await closed;
   }
 }
 

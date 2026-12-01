@@ -1,0 +1,81 @@
+{
+  "schema": "odr.bench.result/v1",
+  "provider": "github-actions",
+  "target": "ios-simulator",
+  "measurement": "cold-boot",
+  "started_at": "2026-11-30T19:26:41.334Z",
+  "finished_at": "2026-11-30T19:47:12.348Z",
+  "harness": {
+    "repository": "QA-army/open-device-router",
+    "commit": "e97901d2771ca7f7a9cf2b4acfff782bdcb9ea2b",
+    "script": "bench/runners/ios-simulator.mjs",
+    "run_url": "https://github.com/QA-army/open-device-router/actions/runs/46495235617"
+  },
+  "environment": {
+    "runner_label": "macos-15",
+    "image_os": "macos15",
+    "image_version": "20261123.0558.1",
+    "os": "darwin",
+    "os_release": "24.6.0",
+    "arch": "arm64",
+    "cpu_model": "Apple M1 (Virtual)",
+    "cpu_count": 3,
+    "memory_gb": 7,
+    "tools": {
+      "xcode": "Xcode 16.4, Build version 16F6",
+      "node": "v22.23.5"
+    }
+  },
+  "device": {
+    "name": "iPhone 17",
+    "os_version": "iOS 26.2",
+    "details": {
+      "device_type": "com.apple.CoreSimulator.SimDeviceType.iPhone-17",
+      "runtime": "com.apple.CoreSimulator.SimRuntime.iOS-26-2",
+      "build": "23C54"
+    }
+  },
+  "setup_ms": 24382,
+  "samples": [
+    {
+      "index": 0,
+      "ok": true,
+      "create_ms": 635,
+      "boot_ms": 111420,
+      "first_frame_ms": 253338,
+      "teardown_ms": 13053
+    },
+    {
+      "index": 1,
+      "ok": true,
+      "create_ms": 1246,
+      "boot_ms": 148393,
+      "first_frame_ms": 244265,
+      "teardown_ms": 37531
+    },
+    {
+      "index": 2,
+      "ok": true,
+      "create_ms": 1170,
+      "boot_ms": 103866,
+      "first_frame_ms": 203884,
+      "teardown_ms": 30316
+    },
+    {
+      "index": 3,
+      "ok": true,
+      "create_ms": 1028,
+      "boot_ms": 93735,
+      "first_frame_ms": 199234,
+      "teardown_ms": 8205
+    },
+    {
+      "index": 4,
+      "ok": true,
+      "create_ms": 986,
+      "boot_ms": 89935,
+      "first_frame_ms": 192815,
+      "teardown_ms": 18459
+    }
+  ]
+}

@@ -8,8 +8,8 @@ import { android, ensureSimbenchAvd, findSdk, listAvds, startEmulator, waitForBo
 import { benchEnvironment, benchHarness, type BenchEnvironment } from "./env.js";
 import { isFixtureFirstFrame, isFixtureTapped } from "./frames.js";
 import { sampleDiagnostic } from "../../bench/schema/diagnostics.mjs";
-import { ios, pickIosTarget, simbenchDevicePrefix, type IosTarget } from "./ios.js";
-import { BOOT_FRAME_TIMEOUT_MS, errorText, FRAME_TIMEOUT_MS, median, now, packageRoot, since, sleep } from "./util.js";
+import { captureIosFrame, ios, IOS_CLEANUP_UNVERIFIED, IosBootTimeout, IosScreenshotStalled, pickIosTarget, simbenchDevicePrefix, type CapturedFrame, type IosTarget } from "./ios.js";
+import { BOOT_FRAME_TIMEOUT_MS, BOOT_TIMEOUT_MS, errorText, FRAME_POLL_MS, FRAME_TIMEOUT_MS, iosBenchmark, median, now, packageRoot, since, sleep } from "./util.js";
 
 export const SIMBENCH_SCHEMA = "simbench/v1";
 export const FIXTURE_ID = "dev.odr.fixture";
@@ -33,7 +33,9 @@ export interface Sample {
   /** From the tap command to a captured frame showing the tap's effect. null when input was not measured. */
   tap_to_change_ms?: number | null;
   teardown_step_ms?: number;
+  teardown_verified?: boolean;
   error?: string;
+  measurement?: { status: "timeout"; phase: "boot" | "first_frame"; limit_ms: number; elapsed_ms: number };
 }
 
 export interface ParallelLevel {
@@ -89,23 +91,71 @@ export interface SimbenchOptions {
   log?: (line: string) => void;
 }
 
-const POLL_MS = 250;
-
-export async function pollFrame(capture: (remainingMs: number) => Promise<Buffer>, accept: (png: Buffer) => boolean, timeoutMs = FRAME_TIMEOUT_MS): Promise<Buffer> {
+async function pollCapturedFrame(
+  capture: (remainingMs: number, deadline: number) => Promise<CapturedFrame | undefined>,
+  timeoutMs: number,
+): Promise<CapturedFrame> {
   const deadline = now() + timeoutMs;
   let last: unknown;
   while (now() < deadline) {
+    iosBenchmark.getStore()?.signal.throwIfAborted();
     try {
-      const png = await capture(Math.max(1, Math.ceil(deadline - now())));
-      if (now() <= deadline && accept(png)) return png;
+      const frame = await capture(Math.max(1, Math.ceil(deadline - now())), deadline);
+      if (frame && frame.at <= deadline) return frame;
     } catch (e) {
       last = e;
     }
-    if (now() < deadline) await sleep(Math.min(POLL_MS, deadline - now()));
+    if (now() < deadline) await sleep(Math.min(FRAME_POLL_MS, deadline - now()));
   }
   throw new Error(`frame did not appear within ${Math.round(timeoutMs / 1000)} s${last ? ` (last error: ${errorText(last)})` : ""}`);
 }
 
+export async function pollFrame(capture: (remainingMs: number) => Promise<Buffer>, accept: (png: Buffer) => boolean, timeoutMs = FRAME_TIMEOUT_MS): Promise<Buffer> {
+  const frame = await pollCapturedFrame(async (remaining, deadline) => {
+    const png = await capture(remaining);
+    const at = now();
+    if (at <= deadline && accept(png)) return { png, at };
+  }, timeoutMs);
+  return frame.png;
+}
+
+/** The fixture deadline passed and every screenshot command stalled without writing a byte. */
+export class IosFirstFrameTimeout extends Error {
+  constructor(readonly limitMs: number, readonly elapsedMs: number) {
+    super(`frame did not appear within ${Math.round(limitMs / 1000)} s (screenshot produced no bytes)`);
+  }
+}
+
+export async function pollIosFrame(udid: string, accept: (png: Buffer) => boolean, timeoutMs = FRAME_TIMEOUT_MS): Promise<CapturedFrame> {
+  const fallbackAfterMs = timeoutMs > FRAME_TIMEOUT_MS ? FRAME_TIMEOUT_MS : FRAME_TIMEOUT_MS / 2;
+  const start = now();
+  let delivered = false;
+  let otherFailure = false;
+  try {
+    return await pollCapturedFrame(async (remaining, deadline) => {
+      try {
+        return await captureIosFrame(udid, remaining, fallbackAfterMs, frame => {
+          delivered = true;
+          return frame.at <= deadline && accept(frame.png);
+        });
+      } catch (error) {
+        if (!(error instanceof IosScreenshotStalled)) otherFailure = true;
+        throw error;
+      }
+    }, timeoutMs);
+  } catch (error) {
+    // Only a fixture-frame window with zero image bytes is a transport timeout. Any delivered frame,
+    // including a black or wrong one, and any other command failure keep their ordinary outcome.
+    if (timeoutMs === FRAME_TIMEOUT_MS && !delivered && !otherFailure && /^frame did not appear/.test(errorText(error))) {
+      throw new IosFirstFrameTimeout(timeoutMs, Math.round(now() - start));
+    }
+    throw error;
+  }
+}
+
+function pollIosHomeFrame(udid: string): Promise<CapturedFrame> {
+  return pollIosFrame(udid, png => frameProblem(png) === undefined, BOOT_FRAME_TIMEOUT_MS);
+}
 
 /** Builds the fixture app from bench/fixtures into a temp dir; returns its path and build time. */
 export function buildFixture(platform: "ios" | "android", sdk?: AndroidSdk): { path: string; ms: number } {
@@ -122,9 +172,36 @@ export function buildFixture(platform: "ios" | "android", sdk?: AndroidSdk): { p
 
 // ---------------------------------------------------------------- iOS
 
-function pollIosFixtureFrame(udid: string): Promise<Buffer> {
-  // A blocked simctl process should leave time for another capture within the existing first-frame budget.
-  return pollFrame(remaining => ios.screenshot(udid, Math.min(FRAME_TIMEOUT_MS / 2, remaining)), isFixtureFirstFrame);
+function iosFailure(error: unknown, fallback: string): { error: string; measurement?: Sample["measurement"] } {
+  if (error instanceof IosBootTimeout && error.limitMs === BOOT_TIMEOUT_MS) {
+    return { error: error.message, measurement: { status: "timeout", phase: "boot", limit_ms: error.limitMs, elapsed_ms: error.elapsedMs } };
+  }
+  if (error instanceof IosFirstFrameTimeout && error.limitMs === FRAME_TIMEOUT_MS) {
+    return { error: sampleDiagnostic(error), measurement: { status: "timeout", phase: "first_frame", limit_ms: error.limitMs, elapsed_ms: error.elapsedMs } };
+  }
+  return { error: fallback };
+}
+
+async function createIosSample(label: string, target: IosTarget): Promise<string> {
+  const trial = iosBenchmark.getStore();
+  trial?.signal.throwIfAborted();
+  const name = simbenchDevicePrefix(trial?.owner ?? process.env.ODR_SIMBENCH_OWNER) + label;
+  trial?.allocations.set(name, undefined);
+  // An interrupted create can allocate before it returns its UUID. Let it finish and retain its precise name.
+  const udid = await iosBenchmark.exit(() => ios.create(name, target));
+  trial?.allocations.set(name, udid);
+  return udid;
+}
+
+async function retireIosSamples(udid: string, samples: Sample[]): Promise<void> {
+  const verified = await iosBenchmark.exit(() => ios.teardown(udid));
+  for (const sample of samples) {
+    sample.teardown_verified = verified;
+    if (!verified) {
+      sample.ok = false;
+      sample.error ??= IOS_CLEANUP_UNVERIFIED;
+    }
+  }
 }
 
 async function iosColdSample(target: IosTarget, app: string, index: number, label: string): Promise<Sample> {
@@ -132,29 +209,28 @@ async function iosColdSample(target: IosTarget, app: string, index: number, labe
   let udid: string | undefined;
   const t0 = now();
   try {
-    const prefix = simbenchDevicePrefix(process.env.ODR_SIMBENCH_OWNER);
-    udid = await ios.create(`${prefix}${label}-${index}`, target);
+    udid = await createIosSample(`${label}-${index}`, target);
     s.create_step_ms = since(t0);
     await ios.bootWait(udid);
     s.boot_ms = since(t0);
-    await pollFrame(() => ios.screenshot(udid!), (png) => frameProblem(png) === undefined, BOOT_FRAME_TIMEOUT_MS);
-    s.first_screenshot_ms = since(t0);
+    const home = await pollIosHomeFrame(udid);
+    s.first_screenshot_ms = Math.round(home.at - t0);
     let t = now();
     await ios.install(udid, app);
     s.install_step_ms = since(t);
     t = now();
     await ios.launch(udid, FIXTURE_ID);
     s.launch_step_ms = since(t);
-    await pollIosFixtureFrame(udid);
-    s.launch_to_first_frame_ms = since(t);
-    s.run_to_first_frame_ms = since(t0);
+    const first = await pollIosFrame(udid, isFixtureFirstFrame);
+    s.launch_to_first_frame_ms = Math.round(first.at - t);
+    s.run_to_first_frame_ms = Math.round(first.at - t0);
     s.ok = true;
   } catch (e) {
-    s.error = sampleDiagnostic(e);
+    Object.assign(s, iosFailure(e, sampleDiagnostic(e)));
   } finally {
     if (udid) {
       const t = now();
-      await ios.teardown(udid);
+      await retireIosSamples(udid, [s]);
       s.teardown_step_ms = since(t);
     }
   }
@@ -163,13 +239,14 @@ async function iosColdSample(target: IosTarget, app: string, index: number, labe
 
 async function iosWarmSamples(target: IosTarget, app: string, count: number, log: (l: string) => void): Promise<Sample[]> {
   if (count === 0) return [];
-  const prefix = simbenchDevicePrefix(process.env.ODR_SIMBENCH_OWNER);
-  const udid = await ios.create(`${prefix}warm`, target);
+  let udid: string | undefined;
   const out: Sample[] = [];
   try {
+    udid = await createIosSample("warm", target);
     await ios.bootWait(udid);
-    await pollFrame(() => ios.screenshot(udid), (png) => frameProblem(png) === undefined, BOOT_FRAME_TIMEOUT_MS);
+    await pollIosHomeFrame(udid);
     for (let i = 0; i < count; i += 1) {
+      iosBenchmark.getStore()?.signal.throwIfAborted();
       const s: Sample = { kind: "warm", index: i, ok: false, tap_to_change_ms: null };
       await ios.terminate(udid, FIXTURE_ID);
       await ios.uninstall(udid, FIXTURE_ID);
@@ -181,18 +258,23 @@ async function iosWarmSamples(target: IosTarget, app: string, count: number, log
         const t = now();
         await ios.launch(udid, FIXTURE_ID);
         s.launch_step_ms = since(t);
-        await pollIosFixtureFrame(udid);
-        s.launch_to_first_frame_ms = since(t);
-        s.run_to_first_frame_ms = since(t0);
+        const first = await pollIosFrame(udid, isFixtureFirstFrame);
+        s.launch_to_first_frame_ms = Math.round(first.at - t);
+        s.run_to_first_frame_ms = Math.round(first.at - t0);
         s.ok = true;
       } catch (e) {
-        s.error = sampleDiagnostic(e);
+        Object.assign(s, iosFailure(e, sampleDiagnostic(e)));
       }
       log(`  warm ${i + 1}/${count}: ${s.ok ? `${fmt(s.run_to_first_frame_ms)} to first frame` : `failed: ${s.error}`}`);
       out.push(s);
     }
+  } catch (error) {
+    const diagnostic = sampleDiagnostic(error);
+    const failure = iosFailure(error, diagnostic === "Device measurement failed" ? "Warm device setup failed" : diagnostic);
+    log(failure.error);
+    while (out.length < count) out.push({ kind: "warm", index: out.length, ok: false, tap_to_change_ms: null, ...failure });
   } finally {
-    await ios.teardown(udid);
+    if (udid) await retireIosSamples(udid, out);
   }
   return out;
 }
@@ -208,6 +290,7 @@ async function iosParallel(target: IosTarget, app: string, levels: number[], log
   for (const n of [...levels].sort((a, b) => a - b)) {
     log(`parallel N=${n}: booting ${n} simulator${n > 1 ? "s" : ""} at once`);
     const devices = await Promise.all(Array.from({ length: n }, (_, i) => iosColdSample(target, app, i, `p${n}`)));
+    iosBenchmark.getStore()?.signal.throwIfAborted();
     const okTimes = devices.filter((d) => d.ok).map((d) => d.run_to_first_frame_ms!);
     const level: ParallelLevel = {
       n,
@@ -302,7 +385,7 @@ async function androidWarmSamples(sdk: AndroidSdk, avd: string, apk: string, cou
         s.ok = true;
         s.tap_to_change_ms = await androidTap(sdk, emu.serial, frame).catch(() => null);
       } catch (e) {
-        s.error = sampleDiagnostic(e);
+        Object.assign(s, iosFailure(e, sampleDiagnostic(e)));
       }
       log(`  warm ${i + 1}/${count}: ${s.ok ? `${fmt(s.run_to_first_frame_ms)} to first frame, tap ${fmt(s.tap_to_change_ms ?? null)}` : `failed: ${s.error}`}`);
       out.push(s);
@@ -363,19 +446,12 @@ export async function runSimbench(opts: SimbenchOptions): Promise<SimbenchResult
     };
     for (let i = 0; i < opts.cold; i += 1) {
       const s = await iosColdSample(t, fixture.path, i, "cold");
+      iosBenchmark.getStore()?.signal.throwIfAborted();
       log(`  cold ${i + 1}/${opts.cold}: ${s.ok ? `boot ${fmt(s.boot_ms)}, first frame ${fmt(s.run_to_first_frame_ms)}` : `failed: ${s.error}`}`);
       samples.push(s);
     }
-    try {
-      samples.push(...(await iosWarmSamples(t, fixture.path, opts.warm, log)));
-    } catch {
-      // A failed warm-device setup still owes the caller its cold measurements.
-      const message = "Warm device setup failed";
-      log(message);
-      for (let index = 0; index < opts.warm; index += 1) {
-        samples.push({ kind: "warm", index, ok: false, tap_to_change_ms: null, error: message });
-      }
-    }
+    samples.push(...(await iosWarmSamples(t, fixture.path, opts.warm, log)));
+    iosBenchmark.getStore()?.signal.throwIfAborted();
     if (opts.parallel?.length) parallel = await iosParallel(t, fixture.path, opts.parallel, log);
   } else {
     const sdk = findSdk();
