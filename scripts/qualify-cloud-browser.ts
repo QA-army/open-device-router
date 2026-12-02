@@ -33,15 +33,21 @@ for (const cloud of clouds) {
     onLiveView: ({ url }) => { live = url; } });
   const request = { runId: `qualify-${Date.now()}`, targetName: "web", signal: AbortSignal.timeout(120_000), log: () => {} };
   const t0 = Date.now();
+  let lease: Awaited<ReturnType<typeof provider.acquire>> | undefined;
+  let released = false;
   try {
-    const lease = await provider.acquire(request);
+    lease = await provider.acquire(request);
     const frame = pngSize(await cdpScreenshot(lease.cdpEndpoint));
     const liveStatus = live ? (await fetch(live, { redirect: "manual" })).status : null;
+    released = true;
     await provider.release(lease, request);
     console.log(JSON.stringify({ provider: cloud.provider, lease_ms: Date.now() - t0, frame, live_view: live ? { status: liveStatus } : null, closure: "verified" }));
   } catch (error) {
     failed = true;
     console.log(JSON.stringify({ provider: cloud.provider, error: (error as Error).message }));
-  } finally { rmSync(home, { recursive: true, force: true }); }
+  } finally {
+    if (lease && !released) await provider.release(lease, request).catch(() => {});
+    rmSync(home, { recursive: true, force: true });
+  }
 }
 process.exit(failed ? 1 : 0);

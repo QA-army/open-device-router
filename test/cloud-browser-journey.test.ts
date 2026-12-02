@@ -31,13 +31,13 @@ function vendor(kind: "kernel" | "hyperbrowser") {
       }
       const id = decodeURIComponent(url.pathname.split("/")[2] ?? "");
       if (method === "GET" && url.pathname === "/browsers") {
-        const want = [...url.searchParams].filter(([k]) => k.startsWith("tags["));
-        return reply(200, [...sessions].filter(([, s]) => s.open && want.every(([k, v]) => s.tags?.[k.slice(5, -1)] === v)).map(([session_id]) => ({ session_id })));
+        // Real Kernel API ignores unknown tags[...] query params and returns active browsers with tags.
+        return reply(200, [...sessions].filter(([, s]) => s.open).map(([session_id, s]) => ({ session_id, tags: s.tags })));
       }
       const s = sessions.get(id);
       if (!s) return reply(404);
       if (method === "DELETE") { s.open = false; return reply(204); }
-      return reply(200, { session_id: id, ...(s.open ? {} : { deleted_at: "2026-12-01T00:00:00Z" }) });
+      return reply(200, { session_id: id, tags: s.tags, ...(s.open ? {} : { deleted_at: "2026-12-01T00:00:00Z" }) });
     }
     if (method === "POST" && url.pathname === "/api/session") {
       const id = `12345678-1234-4321-abcd-${String(++n).padStart(12, "0")}`;
@@ -96,16 +96,34 @@ for (const kind of ["kernel", "hyperbrowser"] as const) {
   });
 }
 
-test("kernel: a create whose id never reached the locator is found by tags and swept", async (t) => {
+test("kernel: a create whose id never reached the locator is found by tags and swept without touching foreign sessions", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "odr-kernel-sweep-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const v = vendor("kernel");
   const cloud = kernelCloud("test-key", { fetch: v.fake });
+  const foreign = await cloud.create({ tenant: "other-ws", runId: "other-run", reservation: "r_00000000000000bb", timeoutMinutes: 5 });
   const created = await cloud.create({ tenant: "ws-fixture", runId: "run-fixture", reservation: "r_00000000000000aa", timeoutMinutes: 5 });
   const driver = createCloudBrowserDriver(cloud, { tenant: "ws-fixture", runId: "run-fixture" });
   const closure = await driver.sweep({ tenant: "ws-fixture", run_id: "run-fixture", reservation: "r_00000000000000aa" }, {});
   assert.equal(closure.status, "verified");
   assert.equal(v.sessions.get(created.id)!.open, false);
+  assert.equal(v.sessions.get(foreign.id)!.open, true);
   assert.equal((await driver.sweep({ tenant: "other", run_id: "run-fixture", reservation: "r_00000000000000aa" }, {})).status, "unverified");
   assert.equal(loadState(home).reservations.length, 0);
+});
+
+test("kernel: usd allowance is not multiplied twice by per-minute rate", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "odr-kernel-usd-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const v = vendor("kernel");
+  const cloud = kernelCloud("test-key", { fetch: v.fake });
+  const state = emptyState();
+  state.connections.kernel = { connected_at: new Date().toISOString(), max_usd_month: 1 };
+  saveState(state, home);
+  const request = { runId: "run-usd", targetName: "web", signal: new AbortController().signal, log: () => {} };
+  // 10 minutes at $0.008000016/min = $0.08000016 -> ceil to $0.09, must fail a $0.05 budget.
+  await assert.rejects(
+    odrBrowserProvider({ cloud, capture, home, tenant: "ws-usd", minutes: 10, spend: { mode: "budget", max_usd: 0.05 } }).acquire(request),
+  );
+  assert.equal(v.calls.filter((c) => c.startsWith("POST")).length, 0);
 });

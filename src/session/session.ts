@@ -324,9 +324,12 @@ export class OdrSession {
     const billed = providerMinutes ?? minutes;
     const amount = costInUnits(a, surface, billed) ?? 0;
     const rate = a.overage === "bills" ? (a.overage_usd_per_minute ?? 0) : 0;
+    const overageAmount = Math.max(0, amount - this.#candidate.remaining);
     // The host reserves an entire base-only Hyperbrowser timeout. The wall clock
     // after the first screenshot cannot establish actual billed provider time.
-    let usd = Math.round(Math.max(0, amount - this.#candidate.remaining) * rate * 100) / 100;
+    let usd = a.unit === "usd"
+      ? Math.round(overageAmount * 100) / 100
+      : Math.round(overageAmount * rate * 100) / 100;
     if (this.#provider.control && HOSTED_BROWSER_DRIVERS.has(this.#provider.control.driver)) {
       // This driver uses "driver" verification only for a pre-allocation refusal.
       const neverStarted = closure.method === "driver" && closure.status === "verified";
@@ -491,6 +494,7 @@ export async function allocate(request: RouteRequest, opts: AllocateOptions = {}
     minutes: req.minutes,
     tenant: opts.tenant ?? env.ODR_TENANT ?? "odr",
     run_id: opts.runId ?? env.ODR_RUN_ID ?? id,
+    signal: opts.signal,
     env,
     log,
     onLocator: (locator: Locator) =>

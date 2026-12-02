@@ -65,6 +65,8 @@ export function createCloudBrowserDriver(cloud: BrowserCloud, options: CloudBrow
     create() {
       let reservation: string | undefined;
       let session: CloudBrowserSession | undefined;
+      let creating: Promise<CloudBrowserSession> | undefined;
+      let createPending = false;
       let released = false;
       return {
         name: cloud.provider,
@@ -77,8 +79,15 @@ export function createCloudBrowserDriver(cloud: BrowserCloud, options: CloudBrow
           // The locator precedes create so a crash still leaves a sweepable trail.
           ctx.onLocator({ tenant, run_id: runId, reservation });
           let created: CloudBrowserSession;
-          try { created = await cloud.create({ tenant, runId, reservation, timeoutMinutes: ctx.minutes }); }
-          catch { throw new Error("Browser allocation unconfirmed."); }
+          createPending = true;
+          creating = cloud.create({ tenant, runId, reservation, timeoutMinutes: ctx.minutes }, ctx.signal);
+          try {
+            created = await creating;
+          } catch {
+            throw new Error("Browser allocation unconfirmed.");
+          } finally {
+            createPending = false;
+          }
           if (!vendorId.test(created.id) || !/^wss?:\/\//.test(created.cdpEndpoint)) throw new Error("Browser allocation returned an invalid session.");
           session = created;
           ctx.onLocator({ tenant, run_id: runId, reservation, session_id: created.id });
@@ -104,11 +113,18 @@ export function createCloudBrowserDriver(cloud: BrowserCloud, options: CloudBrow
         launch: unsupported, install: unsupported, key: unsupported, swipe: unsupported, tap: unsupported, type: unsupported,
         async release() {
           released = true;
+          if (!session && creating) {
+            try {
+              const created = await Promise.race([creating, new Promise<undefined>((r) => setTimeout(() => r(undefined), 2000))]);
+              if (created && vendorId.test(created.id)) session = created;
+            } catch { /* Create failed or was aborted; verifyClosed still checks via sweepFor. */ }
+          }
           if (!session) return;
           try { await cloud.stop(session.id); } catch { throw new Error("Browser stop unconfirmed."); }
         },
         async verifyClosed() {
           if (!reservation) return { status: "verified", method: "driver", detail: "Allocation was never requested." };
+          if (createPending) return unverified("Browser allocation is still in flight.");
           if (!session) return sweepFor({ tenant, run_id: runId, reservation });
           return settled(cloud, session.id);
         },
@@ -235,9 +251,34 @@ export function kernelCloud(apiKey: string, opts: { fetch?: Fetch; baseUrl?: str
       if (response.status !== 404) await json(response);
     },
     async openFor(input) {
-      const query = Object.entries(tags(input)).map(([k, v]) => `tags[${k}]=${encodeURIComponent(v)}`).join("&");
-      const rows = await json(await call(`${base}/browsers?status=active&limit=100&${query}`, { headers })) as unknown;
-      return Array.isArray(rows) ? rows.map((row) => String((row as { session_id: unknown }).session_id)) : [];
+      const want = tags(input);
+      const matches = (tagObj: unknown) => {
+        if (!tagObj || typeof tagObj !== "object") return false;
+        const record = tagObj as Record<string, unknown>;
+        return record.odr_tenant === want.odr_tenant && record.odr_run === want.odr_run && record.odr_reservation === want.odr_reservation;
+      };
+      const ids: string[] = [];
+      for (let offset = 0; ; offset += 100) {
+        const rows = await json(await call(`${base}/browsers?status=active&limit=100&offset=${offset}`, { headers })) as unknown;
+        if (!Array.isArray(rows)) throw new Error("Kernel list response is not an array.");
+        for (const entry of rows) {
+          const row = entry as { session_id?: unknown; tags?: unknown };
+          const id = typeof row?.session_id === "string" ? row.session_id : "";
+          if (!id) continue;
+          let rowTags = row.tags;
+          if (rowTags === undefined) {
+            const detail = await call(`${base}/browsers/${encodeURIComponent(id)}?include_deleted=true`, { headers });
+            if (detail.status === 404) continue;
+            rowTags = (await json(detail)).tags;
+          }
+          if (rowTags === undefined || rowTags === null) {
+            throw new Error("Kernel browser record lacks tags for reservation verification.");
+          }
+          if (matches(rowTags)) ids.push(id);
+        }
+        if (rows.length < 100) break;
+      }
+      return ids;
     },
   };
 }

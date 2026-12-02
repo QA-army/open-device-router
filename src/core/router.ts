@@ -302,13 +302,17 @@ function evaluate(
   if (shortfall > 0 && a.overage !== "bills") return skip("not_enough_remaining");
   let usd = 0;
   if (a.overage === "bills") {
-    if (a.overage_usd_per_minute === undefined) return skip("overage_rate_unknown");
+    if (a.unit !== "usd" && a.overage_usd_per_minute === undefined) return skip("overage_rate_unknown");
+    const rate = a.overage_usd_per_minute ?? 0;
     // Without a fresh provider figure, assume the whole session may be billed.
     const billable = basis === "provider_reconciled" ? shortfall : cost;
+    // Allowances with unit "usd" already measure cost and remaining balance in dollars.
+    const costUsd = a.unit === "usd" ? cost : cost * rate;
+    const billableUsd = a.unit === "usd" ? billable : billable * rate;
     // A shared credit balance can be consumed outside this installation.
     // For the host-bound browser, reserve the full base time rounded up to cents.
-    usd = scopedBrowser ? Math.ceil(cost * a.overage_usd_per_minute * 100 - 1e-9) / 100
-      : Math.round(billable * a.overage_usd_per_minute * 100) / 100;
+    usd = scopedBrowser ? Math.ceil(costUsd * 100 - 1e-9) / 100
+      : Math.round(billableUsd * 100) / 100;
   }
   if (usd > spend.max_usd) return skip("over_budget", { usd, detail: `needs up to $${usd}` });
   if (connection.max_usd_month !== undefined && spentThisMonth(state, p.id, now) + usd > connection.max_usd_month) {

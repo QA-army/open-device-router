@@ -70,6 +70,7 @@ export interface AllocateContext {
   minutes: number;
   tenant: string;
   run_id: string;
+  signal?: AbortSignal;
   env: NodeJS.ProcessEnv;
   /** Called before the provider is asked for a device so a crash still leaves a cleanup trail. */
   onLocator: (locator: Locator) => void;
