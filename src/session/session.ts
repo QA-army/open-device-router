@@ -10,7 +10,7 @@ import {
   type Reservation,
   type State,
 } from "../core/ledger.js";
-import { resolveSurface, route, type Candidate, type Decision, type RouteRequest } from "../core/router.js";
+import { HOSTED_BROWSER_DRIVERS, resolveSurface, route, type Candidate, type Decision, type RouteRequest } from "../core/router.js";
 import type { DeviceProfile, Input, Key, Provider, Size } from "../core/types.js";
 import { loadRegistry } from "../registry/load.js";
 import { frameProblem, pngSize } from "./png.js";
@@ -324,10 +324,13 @@ export class OdrSession {
     const billed = providerMinutes ?? minutes;
     const amount = costInUnits(a, surface, billed) ?? 0;
     const rate = a.overage === "bills" ? (a.overage_usd_per_minute ?? 0) : 0;
+    const overageAmount = Math.max(0, amount - this.#candidate.remaining);
     // The host reserves an entire base-only Hyperbrowser timeout. The wall clock
     // after the first screenshot cannot establish actual billed provider time.
-    let usd = Math.round(Math.max(0, amount - this.#candidate.remaining) * rate * 100) / 100;
-    if (this.#provider.control?.driver === "hyperbrowser") {
+    let usd = a.unit === "usd"
+      ? Math.round(overageAmount * 100) / 100
+      : Math.round(overageAmount * rate * 100) / 100;
+    if (this.#provider.control && HOSTED_BROWSER_DRIVERS.has(this.#provider.control.driver)) {
       // This driver uses "driver" verification only for a pre-allocation refusal.
       const neverStarted = closure.method === "driver" && closure.status === "verified";
       usd = neverStarted ? 0 : this.#candidate.usd;
@@ -418,7 +421,8 @@ export async function allocate(request: RouteRequest, opts: AllocateOptions = {}
     if (req.provider === "local-chromium" && opts.drivers?.["local-chromium"] && state.reservations.length) {
       throw new SessionError("already_reserved", "This local attempt already owns a reservation.");
     }
-    decision = route(req, providers, state, new Date(), !!opts.drivers?.hyperbrowser, !!opts.drivers?.browserstack);
+    decision = route(req, providers, state, new Date(),
+      [...HOSTED_BROWSER_DRIVERS].filter((name) => opts.drivers?.[name]), !!opts.drivers?.browserstack);
     const c = decision.chosen;
     if (!c) return;
     const now = new Date();
@@ -490,6 +494,7 @@ export async function allocate(request: RouteRequest, opts: AllocateOptions = {}
     minutes: req.minutes,
     tenant: opts.tenant ?? env.ODR_TENANT ?? "odr",
     run_id: opts.runId ?? env.ODR_RUN_ID ?? id,
+    signal: opts.signal,
     env,
     log,
     onLocator: (locator: Locator) =>

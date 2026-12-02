@@ -21,6 +21,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json",
     "test": "node --import tsx --test test/*.test.ts",
+    "qualify:cloud-browser": "tsx scripts/qualify-cloud-browser.ts",
     "bench:summarize": "node bench/summarize.mjs",
     "bench:check": "node bench/summarize.mjs --check",
     "freshness": "tsx src/cli/index.ts freshness",

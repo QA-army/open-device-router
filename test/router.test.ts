@@ -168,8 +168,8 @@ test("a trial past its expiry has nothing left", () => {
 });
 
 test("units without a rate cannot be metered", () => {
-  const kernel = findProvider(providers, "kernel")!;
-  assert.equal(costInUnits(kernel.allowances[0]!, "desktop-browser", 5), undefined);
+  const steel = findProvider(providers, "steel")!;
+  assert.equal(costInUnits(steel.allowances[0]!, "desktop-browser", 5), undefined);
 });
 
 test("invalid requests are rejected", () => {

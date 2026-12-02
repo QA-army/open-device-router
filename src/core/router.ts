@@ -186,7 +186,7 @@ function evaluate(
   surface: Surface,
   state: State,
   now: Date,
-  hasHyperbrowserAttempt: boolean,
+  hostedBrowsers: ReadonlySet<string>,
   hasBrowserStackAttempt: boolean,
 ): Candidate {
   const base: Candidate = {
@@ -205,13 +205,14 @@ function evaluate(
   if (req.provider && req.provider !== p.id) return skip("not_selected");
   const connection = state.connections[p.id];
   if (!connection) return skip("not_connected");
-  const scopedBrowser = p.control?.driver === "hyperbrowser";
+  // Hosted cloud browsers (Hyperbrowser, Kernel) need an attempt-scoped driver from the caller.
+  const scopedBrowser = p.control !== undefined && HOSTED_BROWSER_DRIVERS.has(p.control.driver);
   const scopedNative = p.control?.driver === "browserstack";
   if (scopedNative && (!hasBrowserStackAttempt || req.provider !== p.id)) {
     return skip("no_verified_control_path", { detail: "requires a provider-pinned native attempt" });
   }
   if (scopedNative && a.plan !== "app-automate-funded") return skip("other_plan");
-  if (scopedBrowser && !hasHyperbrowserAttempt) {
+  if (scopedBrowser && !hostedBrowsers.has(p.control!.driver)) {
     return skip("no_verified_control_path", { detail: "requires a host-bound browser attempt" });
   }
   if ((a.plan ?? undefined) !== (connection.plan ?? undefined)) {
@@ -301,13 +302,17 @@ function evaluate(
   if (shortfall > 0 && a.overage !== "bills") return skip("not_enough_remaining");
   let usd = 0;
   if (a.overage === "bills") {
-    if (a.overage_usd_per_minute === undefined) return skip("overage_rate_unknown");
+    if (a.unit !== "usd" && a.overage_usd_per_minute === undefined) return skip("overage_rate_unknown");
+    const rate = a.overage_usd_per_minute ?? 0;
     // Without a fresh provider figure, assume the whole session may be billed.
     const billable = basis === "provider_reconciled" ? shortfall : cost;
+    // Allowances with unit "usd" already measure cost and remaining balance in dollars.
+    const costUsd = a.unit === "usd" ? cost : cost * rate;
+    const billableUsd = a.unit === "usd" ? billable : billable * rate;
     // A shared credit balance can be consumed outside this installation.
     // For the host-bound browser, reserve the full base time rounded up to cents.
-    usd = scopedBrowser ? Math.ceil(cost * a.overage_usd_per_minute * 100 - 1e-9) / 100
-      : Math.round(billable * a.overage_usd_per_minute * 100) / 100;
+    usd = scopedBrowser ? Math.ceil(costUsd * 100 - 1e-9) / 100
+      : Math.round(billableUsd * 100) / 100;
   }
   if (usd > spend.max_usd) return skip("over_budget", { usd, detail: `needs up to $${usd}` });
   if (connection.max_usd_month !== undefined && spentThisMonth(state, p.id, now) + usd > connection.max_usd_month) {
@@ -321,7 +326,12 @@ function rank(c: Candidate): number {
   return i === -1 ? TYPE_ORDER.length : i;
 }
 
-export function route(req: RouteRequest, providers: Provider[], state: State, now: Date = new Date(), hasHyperbrowserAttempt = false, hasBrowserStackAttempt = false): Decision {
+/** Control drivers for hosted cloud browsers. Each is only routable with a caller-supplied driver. */
+export const HOSTED_BROWSER_DRIVERS: ReadonlySet<string> = new Set(["hyperbrowser", "kernel"]);
+
+export function route(req: RouteRequest, providers: Provider[], state: State, now: Date = new Date(), hostedBrowserAttempts: boolean | Iterable<string> = false, hasBrowserStackAttempt = false): Decision {
+  // `true` keeps the earlier meaning: a host-bound Hyperbrowser attempt is available.
+  const hostedBrowsers = new Set(hostedBrowserAttempts === true ? ["hyperbrowser"] : hostedBrowserAttempts === false ? [] : hostedBrowserAttempts);
   if (!(req.minutes > 0)) throw new Error("minutes must be greater than 0");
   if (req.parallel !== undefined && !(Number.isInteger(req.parallel) && req.parallel >= 1)) {
     throw new Error("parallel must be a whole number of at least 1");
@@ -330,7 +340,7 @@ export function route(req: RouteRequest, providers: Provider[], state: State, no
   const surface = resolveSurface(req);
   const considered: Candidate[] = [];
   for (const p of providers) {
-    p.allowances.forEach((a, i) => considered.push(evaluate(p, i, a, req, surface, state, now, hasHyperbrowserAttempt, hasBrowserStackAttempt)));
+    p.allowances.forEach((a, i) => considered.push(evaluate(p, i, a, req, surface, state, now, hostedBrowsers, hasBrowserStackAttempt)));
   }
   const eligible = considered
     .filter((c) => c.eligible)

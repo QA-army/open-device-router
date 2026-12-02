@@ -2,13 +2,15 @@
 id: kernel
 name: Kernel
 status: candidate
-checked_at: '2026-11-22'
+checked_at: '2026-12-01'
 homepage: https://www.kernel.sh
 surfaces:
   - desktop-browser
 hands:
-  kind: unknown
-  notes: Connection protocol not verified in this pass.
+  kind: cdp-passthrough
+  surfaces: [desktop-browser]
+  source: https://www.kernel.sh/docs/api-reference/browsers/create-a-browser-session.md
+  notes: Each browser returns `cdp_ws_url` (embeds a token) and, when headful, `browser_live_view_url`. e2e integrates Kernel as `@e2e-dev/kernel`.
 signup:
   required: true
   evidence:
@@ -16,24 +18,53 @@ signup:
   card_required: false
   notes: Card requirement is from the pricing page. The signup form itself has not been checked.
 credentials:
-  kind: unknown
-  acquire: unknown
+  kind: api_key
+  acquire: manual_copy
+  env:
+    - KERNEL_API_KEY
+  source: https://e2e.com/docs/integrations/kernel
 allowances:
   - type: monthly
     amount: 5
     unit: usd
+    per_minute:
+      desktop-browser: 0.008000016
     max_parallel: 5
-    scope: Free plan, no card needed
+    scope: Free plan, no card needed. Headful browser minutes.
     source: https://www.kernel.sh/pricing
-    notes: Worded as "$5 / month free credits".
-    overage: unknown
+    notes: Worded as "$5 / month free credits" and "plus usage costs". Headful browser usage is listed at $0.0000166667 per GB-second, $0.0001333336 per second.
+    overage: bills
+    overage_usd_per_minute: 0.008000016
+    overage_source: https://www.kernel.sh/docs/info/pricing.md
+profiles:
+  - id: chromium-desktop
+    platform: web
+    kind: browser
+    model: '*'
+    os: '*'
+    evidence: vendor-documented
+    source: https://www.kernel.sh/docs/browsers/create-a-browser.md
+control:
+  driver: kernel
+  inputs: [screenshot]
+  screenshot: whole_session
+  build_formats: []
+  install: none
+  closure_check: provider_api
+  max_session_minutes: 720
+  evidence: vendor-documented
+  source: https://www.kernel.sh/docs/api-reference/browsers/create-a-browser-session.md
+  notes: SDK only, with a caller-supplied `kernelCloud` driver. Screenshots over CDP Page.captureScreenshot. Live qualification pending.
 paid:
-  summary: Usage listed at $0.0000166667 per GB-second.
-  source: https://www.kernel.sh/pricing
+  summary: Usage listed at $0.0000166667 per GB-second; headful browsers $0.0001333336 per second.
+  source: https://www.kernel.sh/docs/info/pricing.md
 policy:
   max_accounts_per_org: 1
   benchmark_publication: unknown
   third_party_access: unknown
 sources:
   - https://www.kernel.sh/pricing
+  - https://www.kernel.sh/docs/info/pricing.md
+  - https://www.kernel.sh/docs/api-reference/browsers/create-a-browser-session.md
   - https://www.kernel.sh/benchmarks
+  - https://e2e.com/docs/integrations/kernel
