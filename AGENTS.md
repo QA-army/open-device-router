@@ -76,3 +76,11 @@ Add a test in `test/router.test.ts` for the new behavior, including the case whe
 ## Done means
 
 `npm run check` passes, generated pages match, the README table is accurate, and the pull request lists evidence for each changed fact.
+
+## Founder launch rules (2026-12-02)
+- Copy private-research word for word; no rewriting, only minimal glue listed in the PR. No invention.
+- The e2e docs (https://e2e.com/docs) are the reference: e2e is the default runner, Midscene a specialist.
+- Route: ODR → OSS → Closed. The code that runs Tests and the UI ship once in OSS; Closed pins and wraps them.
+- Operations go through the qa-army CLI/API, never the browser; add missing operations to the CLI/API.
+- The QA.army check becomes required on platform first, then OSS. Never bypass it.
+- Do not upgrade Hyperbrowser; exhaust free capacity first via ODR and e2e integrations.
