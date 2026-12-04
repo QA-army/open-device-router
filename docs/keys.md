@@ -82,13 +82,18 @@ These are in the onboarding walk (`odr onboard`). A session driver is built only
 | Browserbase | stub | `BROWSERBASE_API_KEY` | [sign up](https://www.browserbase.com/sign-up) |
 | BrowserStack | built | `BROWSERSTACK_USERNAME`, `BROWSERSTACK_ACCESS_KEY` | [sign up](https://www.browserstack.com/users/sign_up) |
 | Cloudflare Browser Rendering | stub | `CLOUDFLARE_API_TOKEN` | [sign up](https://dash.cloudflare.com/sign-up) |
+| E2B | stub | none listed | https://e2b.dev |
+| Expo EAS simulators | stub | none listed | https://expo.dev |
 | Genymotion SaaS | stub | `GENYMOTION_API_TOKEN` | [sign up](https://account.geny.io/signup) |
 | Hyperbrowser | built | none listed | https://www.hyperbrowser.ai |
 | Kernel | built | `KERNEL_API_KEY` | https://www.kernel.sh |
 | Kobiton | stub | none listed | [sign up](https://portal.kobiton.com/register) |
+| Lightpanda | stub | none listed | https://lightpanda.io |
 | Mobilerun | stub | none listed | [sign up](https://cloud.mobilerun.ai) |
+| Notte | stub | none listed | https://www.notte.cc |
 | Run Cloud | stub | none listed | https://run.cloud/ |
 | Sauce Labs | stub | none listed | [sign up](https://saucelabs.com/sign-up) |
+| smol machines | stub | none listed | https://smolmachines.com |
 | Steel | stub | none listed | https://steel.dev |
 | TestingBot | stub | `TESTINGBOT_KEY`, `TESTINGBOT_SECRET` | [sign up](https://testingbot.com/users/sign_up) |
 | TestMu AI (formerly LambdaTest) | stub | `LT_USERNAME`, `LT_ACCESS_KEY` | [sign up](https://accounts.lambdatest.com/register) |

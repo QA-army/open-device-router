@@ -1,0 +1,41 @@
+name: Publish OpenDeviceRouter to npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha256:
+        description: SHA-256 of the reviewed npm archive from CI
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.repository == 'QA-army/open-device-router' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: npm-release
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - name: Download the archive tested on this main revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEWED_SHA256: ${{ inputs.sha256 }}
+        run: |
+          [[ "$REVIEWED_SHA256" =~ ^[[:xdigit:]]{64}$ ]]
+          run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main \
+            --event push --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          [[ "$run_id" =~ ^[0-9]+$ ]]
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name npm-package
+          archives=(opendevicerouter-*.tgz)
+          [[ ${#archives[@]} -eq 1 && -f "${archives[0]}" ]]
+          echo "$REVIEWED_SHA256  ${archives[0]}" | sha256sum --check
+      - name: Publish the verified archive using OIDC
+        run: npm publish --registry=https://registry.npmjs.org --access public --provenance --ignore-scripts opendevicerouter-*.tgz
