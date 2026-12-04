@@ -30,3 +30,17 @@ jobs:
       - name: Generated pages match their data
         run: npm run docs:check && npm run bench:check
       - run: npm run build
+      - name: Test the npm archive outside the checkout
+        run: |
+          archive=$(npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP" --silent)
+          mkdir "$RUNNER_TEMP/consumer"
+          cd "$RUNNER_TEMP/consumer"
+          npx --yes "../$archive" validate
+          npx --yes "../$archive" keys-doc --check
+          npx --yes "../$archive" free-tiers --check
+          sha256sum "$RUNNER_TEMP/$archive" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/opendevicerouter-*.tgz
+          if-no-files-found: error

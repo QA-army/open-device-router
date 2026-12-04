@@ -1,7 +1,11 @@
 {
   "name": "opendevicerouter",
   "version": "0.1.0",
-  "private": true,
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/",
+    "provenance": true
+  },
   "description": "Device session router for coding agents and test runners: allocate a simulator, emulator or cloud device from your own free tiers, drive it from Node or Midscene, release it, and get a receipt.",
   "license": "MIT",
   "type": "module",
@@ -88,6 +92,8 @@
     "bench/schema",
     "skills",
     "docs/onboarding.md",
+    "docs/free-tiers.md",
+    "docs/keys.md",
     "README.md",
     "LICENSE"
   ]
