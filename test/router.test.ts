@@ -108,9 +108,9 @@ test("a budget lets AWS Device Farm serve real devices, priced as if every minut
 });
 
 test("providers without a verified control path are never chosen", () => {
-  const d = route({ surface: "desktop-browser", minutes: 5 }, providers, stateWith("kernel", "steel", "hyperbrowser"), now);
+  const d = route({ surface: "desktop-browser", minutes: 5 }, providers, stateWith("kernel", "steel", "hyperbrowser", "browserbase"), now);
   assert.equal(d.chosen, undefined);
-  for (const c of d.considered.filter((c) => ["kernel", "steel", "hyperbrowser"].includes(c.provider))) {
+  for (const c of d.considered.filter((c) => ["kernel", "steel", "hyperbrowser", "browserbase"].includes(c.provider))) {
     assert.equal(c.skip, "no_verified_control_path");
   }
 });
@@ -168,8 +168,8 @@ test("a trial past its expiry has nothing left", () => {
 });
 
 test("units without a rate cannot be metered", () => {
-  const steel = findProvider(providers, "steel")!;
-  assert.equal(costInUnits(steel.allowances[0]!, "desktop-browser", 5), undefined);
+  const notte = findProvider(providers, "notte")!;
+  assert.equal(costInUnits(notte.allowances[0]!, "desktop-browser", 5), undefined);
 });
 
 test("invalid requests are rejected", () => {

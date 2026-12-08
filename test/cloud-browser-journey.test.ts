@@ -3,15 +3,23 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hyperbrowserCloud, kernelCloud, odrBrowserProvider, createCloudBrowserDriver } from "../src/sdk/index.js";
+import {
+  hyperbrowserCloud,
+  kernelCloud,
+  browserbaseCloud,
+  steelCloud,
+  odrBrowserProvider,
+  createCloudBrowserDriver,
+  RouteRefusedError,
+} from "../src/sdk/index.js";
 import { emptyState, saveState, loadState } from "../src/core/ledger.js";
 import { makePng } from "./fixtures/fake-driver.js";
 
 const secret = "jwt-SECRET-TOKEN";
 
-/** In-memory vendor: answers the documented REST shapes of Kernel or Hyperbrowser. */
-function vendor(kind: "kernel" | "hyperbrowser") {
-  const sessions = new Map<string, { open: boolean; tags?: Record<string, string> }>();
+/** In-memory vendor: answers the documented REST shapes of Kernel, Hyperbrowser, Browserbase, or Steel. */
+function vendor(kind: "kernel" | "hyperbrowser" | "browserbase" | "steel") {
+  const sessions = new Map<string, { open: boolean; tags?: Record<string, string>; userMetadata?: Record<string, string> }>();
   const calls: string[] = [];
   let n = 0;
   const reply = (status: number, body?: unknown) => new Response(body === undefined ? null : JSON.stringify(body), { status });
@@ -19,7 +27,14 @@ function vendor(kind: "kernel" | "hyperbrowser") {
     const url = new URL(String(input));
     const method = init?.method ?? "GET";
     calls.push(`${method} ${url.pathname}`);
-    const auth = kind === "kernel" ? (init?.headers as Record<string, string>).authorization : (init?.headers as Record<string, string>)["x-api-key"];
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    const auth = kind === "kernel"
+      ? headers.authorization
+      : kind === "browserbase"
+        ? headers["x-bb-api-key"]
+        : kind === "steel"
+          ? headers["steel-api-key"]
+          : headers["x-api-key"];
     if (!auth?.includes("test-key")) return reply(401);
     if (kind === "kernel") {
       if (method === "POST" && url.pathname === "/browsers") {
@@ -38,6 +53,56 @@ function vendor(kind: "kernel" | "hyperbrowser") {
       if (!s) return reply(404);
       if (method === "DELETE") { s.open = false; return reply(204); }
       return reply(200, { session_id: id, tags: s.tags, ...(s.open ? {} : { deleted_at: "2026-12-01T00:00:00Z" }) });
+    }
+    if (kind === "browserbase") {
+      if (method === "POST" && url.pathname === "/v1/sessions") {
+        const body = JSON.parse(String(init!.body));
+        assert.equal(body.projectId, "proj_bb_123");
+        assert.equal(body.timeout, 300);
+        const id = `bb_${String(++n).padStart(8, "0")}`;
+        sessions.set(id, { open: true, userMetadata: body.userMetadata });
+        return reply(200, { id, status: "RUNNING", connectUrl: `wss://bb.example/connect?signingKey=${secret}` });
+      }
+      if (method === "GET" && url.pathname === "/v1/sessions") {
+        return reply(200, [...sessions].filter(([, s]) => s.open).map(([id, s]) => ({ id, status: "RUNNING", userMetadata: s.userMetadata })));
+      }
+      const parts = url.pathname.split("/");
+      const id = decodeURIComponent(parts[3] ?? "");
+      const s = sessions.get(id);
+      if (!s) return reply(404);
+      if (method === "GET" && parts[4] === "debug") {
+        return reply(200, { debuggerFullscreenUrl: `https://bb.example/debugger?token=${secret}` });
+      }
+      if (method === "POST" && parts.length === 4) {
+        const body = JSON.parse(String(init!.body));
+        assert.equal(body.status, "REQUEST_RELEASE");
+        s.open = false;
+        return reply(200, { id, status: "COMPLETED" });
+      }
+      return reply(200, { id, status: s.open ? "RUNNING" : "COMPLETED" });
+    }
+    if (kind === "steel") {
+      if (method === "POST" && url.pathname === "/v1/sessions") {
+        const body = JSON.parse(String(init!.body));
+        assert.equal(body.timeout, 300_000);
+        const id = `st_${String(++n).padStart(8, "0")}`;
+        sessions.set(id, { open: true });
+        return reply(200, {
+          id,
+          status: "live",
+          websocketUrl: `wss://st.example/cdp?apiKey=${secret}`,
+          sessionViewerUrl: `https://st.example/viewer?token=${secret}`,
+        });
+      }
+      const parts = url.pathname.split("/");
+      const id = decodeURIComponent(parts[3] ?? "");
+      const s = sessions.get(id);
+      if (!s) return reply(404);
+      if (method === "POST" && parts[4] === "release") {
+        s.open = false;
+        return reply(200, { id, status: "released" });
+      }
+      return reply(200, { id, status: s.open ? "live" : "released" });
     }
     if (method === "POST" && url.pathname === "/api/session") {
       const id = `12345678-1234-4321-abcd-${String(++n).padStart(12, "0")}`;
@@ -126,4 +191,81 @@ test("kernel: usd allowance is not multiplied twice by per-minute rate", async (
     odrBrowserProvider({ cloud, capture, home, tenant: "ws-usd", minutes: 10, spend: { mode: "budget", max_usd: 0.05 } }).acquire(request),
   );
   assert.equal(v.calls.filter((c) => c.startsWith("POST")).length, 0);
+});
+
+for (const kind of ["browserbase", "steel"] as const) {
+  test(`${kind}: free-only lease through ODR routes free allowance, captures live view, verifies closure, and stops on exhaustion`, async (t) => {
+    const home = mkdtempSync(join(tmpdir(), `odr-${kind}-`));
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    const v = vendor(kind);
+    const cloud = kind === "browserbase"
+      ? browserbaseCloud("test-key", { projectId: "proj_bb_123", fetch: v.fake })
+      : steelCloud("test-key", { fetch: v.fake });
+    const state = emptyState();
+    state.connections[kind] = { connected_at: new Date().toISOString() };
+    saveState(state, home);
+
+    const lives: { id: string; url: string }[] = [];
+    const receipts: unknown[] = [];
+    const lines: string[] = [];
+    const provider = odrBrowserProvider({
+      cloud,
+      capture,
+      home,
+      tenant: "ws-free",
+      minutes: 5,
+      spend: { mode: "free-only" },
+      onLiveView: (l) => lives.push(l),
+      onReceipt: (r) => receipts.push(r),
+    });
+    const request = { runId: "run-free", targetName: "web", signal: new AbortController().signal, log: (l: string) => lines.push(l) };
+
+    const lease = await provider.acquire(request);
+    assert.match(lease.cdpEndpoint, /^wss:\/\//);
+    assert.equal(lives.length, 1);
+    assert.ok(lives[0]!.url.startsWith("https://"));
+    assert.ok(lines.every((l) => !l.includes(secret)), "e2e log line carries no token");
+
+    await provider.release(lease, request);
+    assert.equal([...v.sessions.values()].filter((s) => s.open).length, 0);
+    const receipt = receipts[0] as { closure: { status: string; method: string }; route: { provider: string; usd_reserved: number } };
+    assert.equal(receipt.closure.status, "verified");
+    assert.equal(receipt.closure.method, "provider_api");
+    assert.equal(receipt.route.provider, kind);
+    assert.equal(receipt.route.usd_reserved, 0);
+
+    // Exhaust free allowance in ledger and verify free-only refuses before hitting vendor API.
+    const exhausted = loadState(home);
+    exhausted.usage.push({
+      provider: kind,
+      allowance: 0,
+      amount: kind === "browserbase" ? 60 : 30,
+      minutes: 5,
+      surface: "desktop-browser",
+      at: new Date().toISOString(),
+    });
+    saveState(exhausted, home);
+    const beforeCalls = v.calls.length;
+    await assert.rejects(provider.acquire(request), (err: unknown) => err instanceof RouteRefusedError);
+    assert.equal(v.calls.length, beforeCalls);
+
+    for (const file of readdirSync(home, { recursive: true }) as string[]) {
+      if (/\.json$/.test(file)) assert.ok(!readFileSync(join(home, file), "utf8").includes(secret), `${file} holds no token`);
+    }
+  });
+}
+
+test("browserbase: orphan create is swept via userMetadata without touching foreign sessions", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "odr-bb-sweep-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const v = vendor("browserbase");
+  const cloud = browserbaseCloud("test-key", { projectId: "proj_bb_123", fetch: v.fake });
+  const foreign = await cloud.create({ tenant: "other-ws", runId: "other-run", reservation: "r_00000000000000bb", timeoutMinutes: 5 });
+  const created = await cloud.create({ tenant: "ws-fixture", runId: "run-fixture", reservation: "r_00000000000000aa", timeoutMinutes: 5 });
+  const driver = createCloudBrowserDriver(cloud, { tenant: "ws-fixture", runId: "run-fixture" });
+  const closure = await driver.sweep({ tenant: "ws-fixture", run_id: "run-fixture", reservation: "r_00000000000000aa" }, {});
+  assert.equal(closure.status, "verified");
+  assert.equal(v.sessions.get(created.id)!.open, false);
+  assert.equal(v.sessions.get(foreign.id)!.open, true);
+  assert.equal(loadState(home).reservations.length, 0);
 });

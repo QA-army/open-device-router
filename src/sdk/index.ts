@@ -24,7 +24,14 @@ export type { BrowserStackAttempt, BrowserStackTransport } from "../session/driv
 export { openLocalChromium, recoverLocalChromium } from "./local-chromium.js";
 export type { LocalChromiumAttempt } from "./local-chromium.js";
 
-export { createCloudBrowserDriver, cdpScreenshot, hyperbrowserCloud, kernelCloud } from "../session/drivers/cloud-browser.js";
+export {
+  createCloudBrowserDriver,
+  cdpScreenshot,
+  hyperbrowserCloud,
+  kernelCloud,
+  browserbaseCloud,
+  steelCloud,
+} from "../session/drivers/cloud-browser.js";
 export type { BrowserCloud, CloudBrowserSession, CloudBrowserCreate, CloudBrowserOptions } from "../session/drivers/cloud-browser.js";
 export { odrBrowserProvider, odrMultiCloudBrowserProvider } from "./e2e.js";
 export type {
