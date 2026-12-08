@@ -646,6 +646,8 @@
             "aws-device-farm",
             "hyperbrowser",
             "kernel",
+            "browserbase",
+            "steel",
             "browserstack",
             "local-chromium",
             "stub"

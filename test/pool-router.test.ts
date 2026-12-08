@@ -8,6 +8,8 @@ import {
   PoolExhaustedError,
   hyperbrowserCloud,
   kernelCloud,
+  browserbaseCloud,
+  steelCloud,
   odrMultiCloudBrowserProvider,
   RouteRefusedError,
 } from "../src/sdk/index.js";
@@ -231,4 +233,65 @@ test("odrMultiCloudBrowserProvider: fails over from degraded Hyperbrowser pool t
       }
     }
   }
+});
+
+test("odrMultiCloudBrowserProvider: free-tier failover cascades across browserbase -> steel when primary fails", async (t) => {
+  const homeBb = mkdtempSync(join(tmpdir(), "odr-mc-bb-"));
+  const homeSt = mkdtempSync(join(tmpdir(), "odr-mc-st-"));
+  t.after(() => {
+    rmSync(homeBb, { recursive: true, force: true });
+    rmSync(homeSt, { recursive: true, force: true });
+  });
+
+  const sBb = emptyState();
+  sBb.connections.browserbase = { connected_at: new Date().toISOString() };
+  saveState(sBb, homeBb);
+
+  const sSt = emptyState();
+  sSt.connections.steel = { connected_at: new Date().toISOString() };
+  saveState(sSt, homeSt);
+
+  const bbDown: typeof fetch = async () => new Response(null, { status: 429 });
+  const steelSessions = new Map<string, boolean>();
+  const stUp: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    const method = init?.method ?? "GET";
+    if (method === "POST" && url.pathname === "/v1/sessions") {
+      const id = "st_failover_1";
+      steelSessions.set(id, true);
+      return new Response(
+        JSON.stringify({ id, status: "live", websocketUrl: `wss://st.example/cdp?k=${SECRET_TOKEN}` }),
+        { status: 200 },
+      );
+    }
+    const parts = url.pathname.split("/");
+    const id = decodeURIComponent(parts[3] ?? "");
+    if (!steelSessions.has(id)) return new Response(null, { status: 404 });
+    if (method === "POST" && parts[4] === "release") {
+      steelSessions.set(id, false);
+      return new Response(JSON.stringify({ id, status: "released" }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ id, status: steelSessions.get(id) ? "live" : "released" }), { status: 200 });
+  };
+
+  const receipts: { provider?: string; closure?: string; usd: number }[] = [];
+  const provider = odrMultiCloudBrowserProvider({
+    home: homeBb,
+    tenant: "ws-free-pool",
+    minutes: 5,
+    spend: { mode: "free-only" },
+    capture,
+    onReceipt: (r) => receipts.push({ provider: r.route?.provider, closure: r.closure.status, usd: r.route?.usd_reserved ?? -1 }),
+    pools: [
+      { id: "bb-free", cloud: browserbaseCloud("bb-key", { fetch: bbDown }), home: homeBb, maxConcurrent: 3, priority: 1 },
+      { id: "st-free", cloud: steelCloud("st-key", { fetch: stUp }), home: homeSt, maxConcurrent: 10, priority: 2 },
+    ],
+  });
+
+  const req = { runId: "run-free-pool", targetName: "web", signal: new AbortController().signal, log: () => {} };
+  const lease = await provider.acquire(req);
+  assert.match(lease.cdpEndpoint, /^wss:\/\/st\.example\//);
+  await provider.release(lease, req);
+  assert.deepEqual(receipts, [{ provider: "steel", closure: "verified", usd: 0 }]);
+  assert.equal(steelSessions.get("st_failover_1"), false);
 });

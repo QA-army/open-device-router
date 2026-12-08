@@ -15,7 +15,7 @@ Every row is vendor-documented: it is what the vendor's own page said on the dat
 | [Limrun](https://limrun.com) | launch | 120 credits (2/min on ios-simulator, 1/min on android-emulator) | One time | Trial plan | No | Unknown | [limrun.com](https://limrun.com/pricing) | 2026-11-22 |
 | [Revyl](https://revyl.com) | launch | 1,200 device minutes | Monthly | Free plan. Pricing page lists iOS, Android, web and Mac; 2 at once | No | Unknown | [revyl.com](https://revyl.com/pricing/) | 2026-11-22 |
 | [Azure Playwright Workspaces](https://learn.microsoft.com/en-us/azure/app-testing/playwright-workspaces/overview-what-is-microsoft-playwright-workspaces) | researched | 100 browser minutes | One time | First workspace in the subscription only. Exceeding a limit converts the workspace to pay-as-you-go; expires after 30 days | Yes | Yes | [learn.microsoft.com](https://learn.microsoft.com/en-us/azure/app-testing/playwright-workspaces/how-to-try-playwright-workspaces-free) | 2026-11-22 |
-| [Browserbase](https://www.browserbase.com) | researched | 60 browser minutes | Monthly | Free plan; 15-minute sessions | No | Yes | [docs.browserbase.com](https://docs.browserbase.com/account/billing/plans) | 2026-11-22 |
+| [Browserbase](https://www.browserbase.com) | researched | 60 browser minutes | Monthly | Free plan; 15-minute sessions; 3 at once | No | Yes | [docs.browserbase.com](https://docs.browserbase.com/account/billing/plans) | 2026-12-07 |
 | [BrowserStack](https://www.browserstack.com) | researched | 100 browser minutes | One time | Automate (trial) | Unknown | Unknown | [browserstack.com](https://www.browserstack.com/users/sign_up) | 2026-11-29 |
 | [BrowserStack](https://www.browserstack.com) | researched | 100 device minutes | One time | App Automate (trial) | Unknown | Unknown | [browserstack.com](https://www.browserstack.com/users/sign_up) | 2026-11-29 |
 | [BrowserStack](https://www.browserstack.com) | researched | 30 minutes | One time | Live and App Live, 30 minutes each (trial); manual testing only | Unknown | Unknown | [browserstack.com](https://www.browserstack.com/users/sign_up) | 2026-11-29 |
@@ -43,7 +43,7 @@ Every row is vendor-documented: it is what the vendor's own page said on the dat
 | [Notte](https://www.notte.cc) | candidate | $10 of usage | One time | Free plan, no card needed; 5 at once | No | Unknown | [notte.cc](https://www.notte.cc/pricing) | 2026-12-01 |
 | [Run Cloud](https://run.cloud/) | candidate | $5 of usage | One time | Starting usage with no card. The page does not say this $5 renews | No | Unknown | [run.cloud](https://run.cloud/pricing/) | 2026-11-26 |
 | [smol machines](https://smolmachines.com) | candidate | Unlimited | Not stated by vendor | Open-source smolvm on your own hardware | n/a | n/a | [github.com](https://github.com/smol-machines/smolvm) | 2026-12-01 |
-| [Steel](https://steel.dev) | candidate | $30 of usage | One time | Free plan, no card needed; 15-minute sessions; 10 at once | No | Unknown | [steel.dev](https://steel.dev/pricing) | 2026-11-22 |
+| [Steel](https://steel.dev) | candidate | $30 of usage | One time | Free Launch plan, no card needed; 15-minute sessions; 10 at once; expires after 90 days | No | Unknown | [steel.dev](https://steel.dev/pricing) | 2026-12-07 |
 
 Status: `baseline` needs no account. `launch` is one of the first routed targets. `researched` has signup and free tier checked. `candidate` has only its pricing page checked.
 

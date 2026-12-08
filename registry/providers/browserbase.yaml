@@ -2,13 +2,15 @@
 id: browserbase
 name: Browserbase
 status: researched
-checked_at: '2026-11-22'
+checked_at: '2026-12-07'
 homepage: https://www.browserbase.com
 surfaces:
   - desktop-browser
 hands:
   kind: cdp-passthrough
-  notes: Chromium sessions over CDP; Playwright or Puppeteer connect directly.
+  surfaces: [desktop-browser]
+  source: https://docs.browserbase.com/introduction/getting-started
+  notes: Chromium sessions over CDP (`connectUrl`); live view URL via `GET /v1/sessions/{id}/debug` (`debuggerFullscreenUrl`).
 signup:
   required: true
   url: https://www.browserbase.com/sign-up
@@ -37,20 +39,40 @@ signup:
 credentials:
   kind: api_key
   acquire: manual_copy
-  location: Project overview dashboard (API key and Project ID)
+  location: Project overview dashboard (API key and optional Project ID)
   env:
     - BROWSERBASE_API_KEY
+    - BROWSERBASE_PROJECT_ID
   source: https://docs.browserbase.com/introduction/getting-started
 allowances:
   - type: monthly
     amount: 60
     unit: browser_minute
+    max_parallel: 3
     max_session_minutes: 15
     scope: Free plan
     source: https://docs.browserbase.com/account/billing/plans
-    notes: Concurrency was listed as 1 in the getting-started guide and 3 on the plans page on the check
-      date; verify in the account.
-    overage: unknown
+    notes: 1 browser hour (60 minutes) per month, up to 3 concurrent browsers, 15-minute max session duration, no card required; stops at limit on the Free plan.
+    overage: stops
+profiles:
+  - id: chromium-desktop
+    platform: web
+    kind: browser
+    model: '*'
+    os: '*'
+    evidence: vendor-documented
+    source: https://docs.browserbase.com/introduction/getting-started
+control:
+  driver: browserbase
+  inputs: [screenshot]
+  screenshot: whole_session
+  build_formats: []
+  install: none
+  closure_check: provider_api
+  max_session_minutes: 15
+  evidence: vendor-documented
+  source: https://docs.browserbase.com/introduction/getting-started
+  notes: SDK only, with a caller-supplied `browserbaseCloud` driver. Screenshots over CDP Page.captureScreenshot. Live qualification pending.
 policy:
   max_accounts_per_org: 1
   benchmark_publication: unknown

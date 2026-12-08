@@ -246,10 +246,12 @@ function evaluate(
   }
   base.profile = profile?.id;
 
-  if (scopedBrowser || scopedNative) {
+  if ((scopedBrowser && a.overage !== "stops") || scopedNative) {
     if (req.spend?.mode !== "budget" || !Number.isFinite(req.spend.max_usd)) return skip("over_budget");
     if (!Number.isFinite(connection.max_usd_month)) return skip("over_monthly_cap");
-    if (!Number.isSafeInteger(req.minutes)) return skip("session_longer_than_cap", { detail: "requires whole minutes" });
+  }
+  if ((scopedBrowser || scopedNative) && !Number.isSafeInteger(req.minutes)) {
+    return skip("session_longer_than_cap", { detail: "requires whole minutes" });
   }
 
   if (a.surfaces && !a.surfaces.includes(surface)) return skip("allowance_does_not_cover_surface");
@@ -327,7 +329,7 @@ function rank(c: Candidate): number {
 }
 
 /** Control drivers for hosted cloud browsers. Each is only routable with a caller-supplied driver. */
-export const HOSTED_BROWSER_DRIVERS: ReadonlySet<string> = new Set(["hyperbrowser", "kernel"]);
+export const HOSTED_BROWSER_DRIVERS: ReadonlySet<string> = new Set(["hyperbrowser", "kernel", "browserbase", "steel"]);
 
 export function route(req: RouteRequest, providers: Provider[], state: State, now: Date = new Date(), hostedBrowserAttempts: boolean | Iterable<string> = false, hasBrowserStackAttempt = false): Decision {
   // `true` keeps the earlier meaning: a host-bound Hyperbrowser attempt is available.

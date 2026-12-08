@@ -2,13 +2,15 @@
 id: steel
 name: Steel
 status: candidate
-checked_at: '2026-11-22'
+checked_at: '2026-12-07'
 homepage: https://steel.dev
 surfaces:
   - desktop-browser
 hands:
-  kind: unknown
-  notes: Connection protocol not verified in this pass.
+  kind: cdp-passthrough
+  surfaces: [desktop-browser]
+  source: https://docs.steel.dev/overview/sessions-api/overview
+  notes: Chromium sessions over CDP (`websocketUrl`) with live viewer (`sessionViewerUrl`).
 signup:
   required: true
   evidence:
@@ -16,17 +18,43 @@ signup:
   card_required: false
   notes: Card requirement is from the pricing page. The signup form itself has not been checked.
 credentials:
-  kind: unknown
-  acquire: unknown
+  kind: api_key
+  acquire: manual_copy
+  env:
+    - STEEL_API_KEY
+  source: https://docs.steel.dev/overview/sessions-api/overview
 allowances:
   - type: one_time
     amount: 30
     unit: usd
+    per_minute:
+      desktop-browser: 0.001666666666666667
     max_parallel: 10
     max_session_minutes: 15
-    scope: Free plan, no card needed
+    expires_days: 90
+    scope: Free Launch plan, no card needed
     source: https://steel.dev/pricing
-    overage: unknown
+    notes: Prepaid $30 one-time free usage credit valid for 90 days ($0.10 per browser hour); new sessions are refused once credits run out.
+    overage: stops
+profiles:
+  - id: chromium-desktop
+    platform: web
+    kind: browser
+    model: '*'
+    os: '*'
+    evidence: vendor-documented
+    source: https://docs.steel.dev/overview/sessions-api/overview
+control:
+  driver: steel
+  inputs: [screenshot]
+  screenshot: whole_session
+  build_formats: []
+  install: none
+  closure_check: provider_api
+  max_session_minutes: 15
+  evidence: vendor-documented
+  source: https://docs.steel.dev/overview/sessions-api/overview
+  notes: SDK only, with a caller-supplied `steelCloud` driver. Screenshots over CDP Page.captureScreenshot. Live qualification pending.
 paid:
   summary: Launch plan lists $0.10 per browser hour.
   source: https://steel.dev/pricing
@@ -36,3 +64,4 @@ policy:
   third_party_access: unknown
 sources:
   - https://steel.dev/pricing
+  - https://docs.steel.dev/overview/sessions-api/overview

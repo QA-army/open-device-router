@@ -23,7 +23,7 @@ Start with a small number of targets and a public benchmark, not a long list of 
 - Session benchmark runner with fixture apps built from source, and a workflow for GitHub runners plus key-gated cloud jobs.
 - Cold-boot benchmark harness for iOS Simulator and Android emulator, with a workflow that runs it on GitHub-hosted runners and commits the raw results. First results were committed on 2026-11-22.
 - SimBench (`odr bench`, `simbench/v1`): cold, warm and parallel simulator/emulator sessions to the fixture's first frame on any machine, a share card, self-reported intake through issues, and a weekly matrix across GitHub-hosted runner images. Built 2026-11-23; no published numbers yet.
-- Multi-cloud `e2e` browser pooler (`PoolRouter`, `odrMultiCloudBrowserProvider`): deterministic priority and least-loaded concurrency pooling across host-bound `BrowserCloud` backends (`hyperbrowserCloud`, `kernelCloud`), circuit-breaker failover on vendor errors, verified closure receipts, and cross-pool `sweep`.
+- Multi-cloud `e2e` browser pooler (`PoolRouter`, `odrMultiCloudBrowserProvider`): deterministic priority and least-loaded concurrency pooling across host-bound `BrowserCloud` backends (`hyperbrowserCloud`, `kernelCloud`, `browserbaseCloud`, `steelCloud`), circuit-breaker failover on vendor errors, verified closure receipts, and cross-pool `sweep`.
 - Weekly check that opens an issue when entries are older than 45 days.
 
 ## Promotion gate

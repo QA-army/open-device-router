@@ -23,8 +23,8 @@ export interface CloudBrowserCreate {
 }
 
 export interface BrowserCloud {
-  /** Registry provider id and control driver name: `hyperbrowser`, `kernel`. */
-  readonly provider: "hyperbrowser" | "kernel";
+  /** Registry provider id and control driver name: `hyperbrowser`, `kernel`, `browserbase`, `steel`. */
+  readonly provider: "hyperbrowser" | "kernel" | "browserbase" | "steel";
   create(input: CloudBrowserCreate, signal?: AbortSignal): Promise<CloudBrowserSession>;
   /** `closed` only when the vendor reports the session ended. */
   state(id: string): Promise<"active" | "closed" | "unknown">;
@@ -279,6 +279,141 @@ export function kernelCloud(apiKey: string, opts: { fetch?: Fetch; baseUrl?: str
         if (rows.length < 100) break;
       }
       return ids;
+    },
+  };
+}
+
+/** Browserbase sessions API. https://docs.browserbase.com/introduction/getting-started */
+export function browserbaseCloud(
+  apiKey: string,
+  opts: { projectId?: string; fetch?: Fetch; baseUrl?: string } = {},
+): BrowserCloud {
+  const call = opts.fetch ?? fetch;
+  const base = opts.baseUrl ?? "https://api.browserbase.com";
+  const headers = { "x-bb-api-key": apiKey, "content-type": "application/json" };
+  const metadata = (input: { tenant: string; runId: string; reservation: string }) => ({
+    odr_tenant: input.tenant,
+    odr_run: input.runId,
+    odr_reservation: input.reservation,
+  });
+  return {
+    provider: "browserbase",
+    async create(input, signal) {
+      const body = await json(
+        await call(`${base}/v1/sessions`, {
+          method: "POST",
+          headers,
+          signal,
+          body: JSON.stringify({
+            ...(opts.projectId ? { projectId: opts.projectId } : {}),
+            timeout: input.timeoutMinutes * 60,
+            keepAlive: false,
+            userMetadata: metadata(input),
+          }),
+        }),
+      );
+      const id = String(body.id);
+      let liveViewUrl: string | undefined;
+      try {
+        const debugRes = await call(`${base}/v1/sessions/${encodeURIComponent(id)}/debug`, { headers, signal });
+        if (debugRes.ok) {
+          const debugBody = (await debugRes.json()) as Record<string, unknown>;
+          if (typeof debugBody.debuggerFullscreenUrl === "string") {
+            liveViewUrl = debugBody.debuggerFullscreenUrl;
+          }
+        }
+      } catch {
+        // Live debug URL is optional; never fail session creation if debug endpoint is momentarily unavailable.
+      }
+      return {
+        id,
+        cdpEndpoint: String(body.connectUrl),
+        ...(liveViewUrl ? { liveViewUrl } : {}),
+      };
+    },
+    async state(id) {
+      const response = await call(`${base}/v1/sessions/${encodeURIComponent(id)}`, { headers });
+      if (response.status === 404) return "unknown";
+      const body = await json(response);
+      if (body.id !== id) return "unknown";
+      if (body.status === "RUNNING" || body.status === "PENDING") return "active";
+      if (body.status === "COMPLETED" || body.status === "TIMED_OUT" || body.status === "ERROR") return "closed";
+      return "unknown";
+    },
+    async stop(id) {
+      const response = await call(`${base}/v1/sessions/${encodeURIComponent(id)}`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          status: "REQUEST_RELEASE",
+          ...(opts.projectId ? { projectId: opts.projectId } : {}),
+        }),
+      });
+      if (response.status !== 404) await json(response);
+    },
+    async openFor(input) {
+      const want = metadata(input);
+      const response = await call(`${base}/v1/sessions?status=RUNNING`, { headers });
+      const rows = (await json(response)) as unknown;
+      if (!Array.isArray(rows)) throw new Error("Browserbase list response is not an array.");
+      const ids: string[] = [];
+      for (const entry of rows) {
+        const row = entry as { id?: unknown; userMetadata?: unknown };
+        const id = typeof row?.id === "string" ? row.id : "";
+        if (!id) continue;
+        const meta = row.userMetadata;
+        if (!meta || typeof meta !== "object") continue;
+        const record = meta as Record<string, unknown>;
+        if (
+          record.odr_tenant === want.odr_tenant &&
+          record.odr_run === want.odr_run &&
+          record.odr_reservation === want.odr_reservation
+        ) {
+          ids.push(id);
+        }
+      }
+      return ids;
+    },
+  };
+}
+
+/** Steel sessions API. https://docs.steel.dev/overview/sessions-api/overview */
+export function steelCloud(apiKey: string, opts: { fetch?: Fetch; baseUrl?: string } = {}): BrowserCloud {
+  const call = opts.fetch ?? fetch;
+  const base = opts.baseUrl ?? "https://api.steel.dev";
+  const headers = { "steel-api-key": apiKey, "content-type": "application/json" };
+  return {
+    provider: "steel",
+    async create({ timeoutMinutes }, signal) {
+      const body = await json(
+        await call(`${base}/v1/sessions`, {
+          method: "POST",
+          headers,
+          signal,
+          body: JSON.stringify({ timeout: timeoutMinutes * 60_000 }),
+        }),
+      );
+      return {
+        id: String(body.id),
+        cdpEndpoint: String(body.websocketUrl),
+        ...(typeof body.sessionViewerUrl === "string" ? { liveViewUrl: body.sessionViewerUrl } : {}),
+      };
+    },
+    async state(id) {
+      const response = await call(`${base}/v1/sessions/${encodeURIComponent(id)}`, { headers });
+      if (response.status === 404) return "unknown";
+      const body = await json(response);
+      if (body.id !== id) return "unknown";
+      if (body.status === "live") return "active";
+      if (body.status === "released" || body.status === "failed") return "closed";
+      return "unknown";
+    },
+    async stop(id) {
+      const response = await call(`${base}/v1/sessions/${encodeURIComponent(id)}/release`, {
+        method: "POST",
+        headers,
+      });
+      if (response.status !== 404) await json(response);
     },
   };
 }
