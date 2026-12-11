@@ -541,9 +541,10 @@ export async function allocate(request: RouteRequest, opts: AllocateOptions = {}
       receipt.timings_ms.launch = Date.now() - tl;
     }
 
-    // The local runner owns protected-page media. Confirm the exact Chrome
-    // process over its private control channel without capturing customer pixels.
-    if (control.driver === "local-chromium") {
+    // Local Chromium and hosted CDP browser providers own page media; confirm
+    // readiness over the driver's private control/status path without opening a
+    // disposable CDP WebSocket to capture an about:blank first frame.
+    if (control.driver === "local-chromium" || HOSTED_BROWSER_DRIVERS.has(control.driver)) {
       await driver.heartbeat();
       session._startHeartbeat();
       return session;

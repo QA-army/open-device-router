@@ -9,6 +9,7 @@ import {
   browserbaseCloud,
   steelCloud,
   odrBrowserProvider,
+  odrMultiCloudBrowserProvider,
   createCloudBrowserDriver,
   RouteRefusedError,
 } from "../src/sdk/index.js";
@@ -268,4 +269,113 @@ test("browserbase: orphan create is swept via userMetadata without touching fore
   assert.equal(v.sessions.get(created.id)!.open, false);
   assert.equal(v.sessions.get(foreign.id)!.open, true);
   assert.equal(loadState(home).reservations.length, 0);
+});
+
+for (const kind of ["hyperbrowser", "kernel", "browserbase", "steel"] as const) {
+  test(`${kind}: odrBrowserProvider skips CDP capture during allocate and periodic heartbeats even when capture throws`, async (t) => {
+    const home = mkdtempSync(join(tmpdir(), `odr-${kind}-nocdp-`));
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    const v = vendor(kind);
+    const cloud = kind === "kernel"
+      ? kernelCloud("test-key", { fetch: v.fake })
+      : kind === "browserbase"
+        ? browserbaseCloud("test-key", { projectId: "proj_bb_123", fetch: v.fake })
+        : kind === "steel"
+          ? steelCloud("test-key", { fetch: v.fake })
+          : hyperbrowserCloud("test-key", { fetch: v.fake });
+    const state = emptyState();
+    state.connections[kind] = {
+      connected_at: new Date().toISOString(),
+      ...(kind === "hyperbrowser" || kind === "kernel" ? { max_usd_month: 1 } : {}),
+      ...(kind === "hyperbrowser" ? { plan: "startup" } : {}),
+    };
+    saveState(state, home);
+
+    let captureCalls = 0;
+    const failingCapture = async () => {
+      captureCalls++;
+      throw new Error("CDP connection closed.");
+    };
+    const receipts: unknown[] = [];
+    const provider = odrBrowserProvider({
+      cloud,
+      capture: failingCapture,
+      home,
+      tenant: "ws-nocdp",
+      minutes: 5,
+      spend: kind === "hyperbrowser" || kind === "kernel" ? { mode: "budget", max_usd: 0.5 } : { mode: "free-only" },
+      onReceipt: (r) => receipts.push(r),
+    });
+    const request = { runId: "run-nocdp", targetName: "web", signal: new AbortController().signal, log: () => {} };
+
+    const lease = await provider.acquire(request);
+    assert.match(lease.cdpEndpoint, /^wss:\/\//);
+    assert.equal(captureCalls, 0);
+
+    // Advance past the 20s heartbeat interval and let the async heartbeat complete.
+    t.mock.timers.tick(25_000);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(captureCalls, 0);
+
+    await provider.release(lease, request);
+    assert.equal(captureCalls, 0);
+    const receipt = receipts[0] as {
+      closure: { status: string };
+      health: { heartbeats: number; heartbeat_failures: number; screenshots_ok: number; screenshots_failed: number; dropped: boolean };
+    };
+    assert.equal(receipt.closure.status, "verified");
+    assert.ok(receipt.health.heartbeats >= 1);
+    assert.equal(receipt.health.heartbeat_failures, 0);
+    assert.equal(receipt.health.screenshots_ok, 0);
+    assert.equal(receipt.health.screenshots_failed, 0);
+    assert.equal(receipt.health.dropped, false);
+  });
+}
+
+test("odrMultiCloudBrowserProvider skips CDP capture during acquire and periodic heartbeats", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "odr-mc-nocdp-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const v = vendor("hyperbrowser");
+  const state = emptyState();
+  state.connections.hyperbrowser = { connected_at: new Date().toISOString(), max_usd_month: 1, plan: "startup" };
+  saveState(state, home);
+
+  let captureCalls = 0;
+  const receipts: unknown[] = [];
+  const provider = odrMultiCloudBrowserProvider({
+    home,
+    tenant: "ws-mc-nocdp",
+    minutes: 5,
+    spend: { mode: "budget", max_usd: 0.5 },
+    capture: async () => {
+      captureCalls++;
+      return makePng(64, 64, true); // flat blank frame that would fail frameProblem if ever called
+    },
+    onReceipt: (r) => receipts.push(r),
+    pools: [
+      { id: "hb-1", cloud: hyperbrowserCloud("test-key", { fetch: v.fake }), home, maxConcurrent: 2, priority: 1 },
+    ],
+  });
+  const request = { runId: "run-mc-nocdp", targetName: "web", signal: new AbortController().signal, log: () => {} };
+  const lease = await provider.acquire(request);
+  assert.equal(captureCalls, 0);
+
+  t.mock.timers.tick(25_000);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(captureCalls, 0);
+
+  await provider.release(lease, request);
+  assert.equal(captureCalls, 0);
+  const receipt = receipts[0] as {
+    closure: { status: string };
+    health: { heartbeats: number; heartbeat_failures: number; screenshots_ok: number; screenshots_failed: number; dropped: boolean };
+  };
+  assert.equal(receipt.closure.status, "verified");
+  assert.ok(receipt.health.heartbeats >= 1);
+  assert.equal(receipt.health.heartbeat_failures, 0);
+  assert.equal(receipt.health.screenshots_ok, 0);
+  assert.equal(receipt.health.screenshots_failed, 0);
+  assert.equal(receipt.health.dropped, false);
 });
