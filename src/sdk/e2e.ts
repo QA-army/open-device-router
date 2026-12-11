@@ -55,7 +55,7 @@ export function odrBrowserProvider(options: OdrBrowserProviderOptions) {
       const session = await allocate(
         { provider: options.cloud.provider, platform: "web", kind: "browser", minutes: options.minutes, spend: options.spend },
         { home: options.home, tenant: options.tenant, runId: request.runId, drivers: { [options.cloud.provider]: driver },
-          handleSignals: false, signal: request.signal },
+          handleSignals: false, probeScreenshots: false, signal: request.signal },
       );
       const handle = session.handle() as { cdpEndpoint?: string };
       if (!handle.cdpEndpoint) {
@@ -181,6 +181,7 @@ export function odrMultiCloudBrowserProvider(options: OdrMultiCloudBrowserProvid
               runId: request.runId,
               drivers: { [backend.cloud.provider]: driver },
               handleSignals: false,
+              probeScreenshots: false,
               signal: request.signal,
             },
           );
