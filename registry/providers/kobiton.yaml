@@ -2,7 +2,7 @@
 id: kobiton
 name: Kobiton
 status: candidate
-checked_at: '2026-11-26'
+checked_at: '2026-12-13'
 homepage: https://kobiton.com/pricing/
 surfaces:
   - android-real
@@ -22,9 +22,14 @@ signup:
   notes: The register page says "No credit card required" and recommends a work email. The form fields
     were not submitted or fully captured.
 credentials:
-  kind: unknown
-  acquire: unknown
-  notes: The pages read on this date do not name an env var. Do not invent one.
+  kind: username_access_key
+  acquire: manual_copy
+  location: Kobiton Portal > Profile > Settings > API Keys
+  env:
+    - KOBITON_USERNAME
+    - KOBITON_API_KEY
+  source: https://docs.kobiton.com/profile/manage-your-api-credentials
+  notes: Appium and CI docs use `KOBITON_USERNAME` and `KOBITON_API_KEY`; Kobiton CLI uses `KOBITON_USER` and `KOBITON_API_KEY`.
 allowances:
   - type: unverified
     amount: 300
@@ -48,3 +53,5 @@ sources:
   - https://portal.kobiton.com/register
   - https://kobiton.com/pricing/
   - https://kobiton.com/service-subscription-agreement/
+  - https://docs.kobiton.com/profile/manage-your-api-credentials
+  - https://docs.kobiton.com/integrations/azure-devops/configure-environment-variables

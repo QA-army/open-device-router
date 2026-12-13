@@ -2,7 +2,7 @@
 id: e2b
 name: E2B
 status: candidate
-checked_at: '2026-12-01'
+checked_at: '2026-12-13'
 homepage: https://e2b.dev
 surfaces:
   - desktop-browser
@@ -12,13 +12,18 @@ hands:
   notes: e2e integration `@e2e-dev/e2b` lists Chromium sandboxes for web and Android 16 sandboxes for mobile. Protocol not verified in this pass.
 signup:
   required: true
+  url: https://console.e2b.dev/sign-up
   evidence:
     - not_researched
   card_required: false
   notes: Pricing page says no card is required to start, but some accounts are asked for a one-time $5 card verification.
 credentials:
-  kind: unknown
-  acquire: unknown
+  kind: api_key
+  acquire: manual_copy
+  location: E2B Console > API Keys (https://console.e2b.dev/?tab=keys)
+  env:
+    - E2B_API_KEY
+  source: https://docs.e2b.dev/api-key
 allowances:
   - type: one_time
     amount: 100
@@ -37,4 +42,6 @@ policy:
   third_party_access: unknown
 sources:
   - https://e2b.dev/pricing
+  - https://docs.e2b.dev/api-key
+  - https://docs.e2b.dev/quickstart
   - https://e2e.com/docs/integrations

@@ -1,17 +1,17 @@
 # Onboarding
 
-A coding agent uses this page to connect every provider in the registry. The person signs up. odr never submits a form, never accepts terms, and never reads a credential value.
+A coding agent uses this page to connect every provider in the registry with **one human approval** per provider (or 0 clicks for `local`, `github-actions`, and `smol-machines`). The person signs up. odr never submits a form, never accepts terms, and never reads a credential value.
 
-Machine-readable catalog: `odr onboard --json`, or `import { onboardingCatalog, freeMinuteSummary } from "opendevicerouter/onboard"`.
+Machine-readable catalog: `odr onboard --json`, or `import { onboardingCatalog, freeMinuteSummary, catalogCapacitySummary } from "opendevicerouter/onboard"`.
 
-## Loop
+## One-approval loop
 
 1. `odr onboard next --json`
-2. If the result is `null`, stop. Run `odr onboard summary --json` and tell the person which providers are connected, which are stubs, and `total_metered_minutes`.
-3. Open `signup_url` (or `odr onboard open <id>`, which only launches the browser). Show the human steps. Stop and wait.
-4. The person creates the account, accepts the terms, and puts any key in their own shell or secret store.
-5. `odr onboard verify <id>`. It exits 0 when the check passes. It prints names of unset env vars, never values.
-6. `odr connect <id> --done`
+2. If the result is `null`, stop. Run `odr onboard summary --json` and report connected providers, stubs, acquired `total_metered_minutes`, and remaining `capacity`.
+3. If `approval_mode === "none"` (`local`, `github-actions`, `smol-machines`), run `odr onboard connect <id> --json` directly (0 clicks).
+4. Otherwise, run `odr onboard connect <id> --json` (or `odr onboard connect <id>` to launch `approval_url` in the browser). It prints `approval_url`, `sso`, `login_command`, `credential_location`, `missing_env`, `env_template`, and `gh_secret_commands`, then exits `2` (`status: "awaiting_human_approval"`). Stop and wait for the person.
+5. The person signs in, accepts terms, and exports the env var in their own shell or CI secret store (tip: `odr onboard env-template` or `odr onboard env-template --github` generates the full blank checklist).
+6. Re-run `odr onboard connect <id>` (which verifies env-var presence without reading values and records the connection in one step).
 7. Go back to step 1.
 
 `adapter: "stub"` means the registry entry and this walk exist, and `odr run` will not start a session there. `adapter: "built"` means the SDK has a driver. Provider-specific admission applies. BrowserStack and Hyperbrowser require host-bound SDK attempts with an explicit budget.

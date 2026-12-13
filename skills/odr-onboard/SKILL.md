@@ -5,14 +5,14 @@ description: Walk a person through connecting every free device and QA provider 
 
 # Connect OpenDeviceRouter providers
 
-The person signs up. You do not.
+The person signs up. You do not. Every provider reduces to one human approval (or 0 clicks for `local`, `github-actions`, and `smol-machines`).
 
 1. Run `odr onboard next --json`.
-2. When it is null, run `odr onboard summary --json` and report connected providers, stubs, and `total_metered_minutes`. Stop.
-3. Open `signup_url` for them (`odr onboard open <id>` only launches a browser). Tell them the human steps from the JSON. Wait.
-4. Do not fill the form, accept terms, solve a captcha, or type a password, card, or phone number. Do not read a key into the chat or the repo.
-5. When they say they are done, run `odr onboard verify <id>`. It checks that env vars exist. It must not print values. If it fails, tell them the missing names and wait.
-6. Run `odr connect <id> --done`.
+2. When it is null, run `odr onboard summary --json` and report connected providers, stubs, acquired `total_metered_minutes`, and remaining `capacity`. Stop.
+3. If `approval_mode === "none"`, run `odr onboard connect <id> --json` directly (0 clicks) and repeat from step 1.
+4. Otherwise, run `odr onboard connect <id>` (or `--json` / `--no-open`). It opens `approval_url` (unless `--no-open`), shows `sso`, `login_command`, `missing_env`, and `gh_secret_commands`, and exits `2` (`status: "awaiting_human_approval"`). Wait for the person.
+5. Do not fill the form, accept terms, solve a captcha, or type a password, card, or phone number. Do not read a key into the chat or the repo.
+6. When they say they exported the env var (or used `odr onboard env-template`), re-run `odr onboard connect <id>`. It checks env-var presence (never prints values) and records the connection in one step. If it exits `2`, show the missing env names and wait.
 7. Repeat from step 1.
 
 `adapter: "stub"` is recorded and is not started by `odr run`. `adapter: "built"` can run when free-only checks pass.

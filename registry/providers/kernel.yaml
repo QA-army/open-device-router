@@ -2,27 +2,33 @@
 id: kernel
 name: Kernel
 status: candidate
-checked_at: '2026-12-01'
+checked_at: '2026-12-13'
 homepage: https://www.kernel.sh
 surfaces:
   - desktop-browser
 hands:
   kind: cdp-passthrough
   surfaces: [desktop-browser]
+  env:
+    - KERNEL_API_KEY
   source: https://www.kernel.sh/docs/api-reference/browsers/create-a-browser-session.md
   notes: Each browser returns `cdp_ws_url` (embeds a token) and, when headful, `browser_live_view_url`. e2e integrates Kernel as `@e2e-dev/kernel`.
 signup:
   required: true
+  url: https://dashboard.onkernel.com
   evidence:
     - not_researched
   card_required: false
   notes: Card requirement is from the pricing page. The signup form itself has not been checked.
 credentials:
   kind: api_key
-  acquire: manual_copy
+  acquire: browser_login
+  login_command: kernel login
+  location: Kernel dashboard (https://dashboard.onkernel.com) > API Keys, or `kernel api-keys`
   env:
     - KERNEL_API_KEY
-  source: https://e2e.com/docs/integrations/kernel
+  source: https://www.kernel.sh/docs/reference/cli/auth
+  notes: '`kernel login` opens a browser OAuth 2.0 PKCE flow for CLI auth; SDK, CI, and ODR read `KERNEL_API_KEY`.'
 allowances:
   - type: monthly
     amount: 5
@@ -65,6 +71,8 @@ policy:
 sources:
   - https://www.kernel.sh/pricing
   - https://www.kernel.sh/docs/info/pricing.md
+  - https://www.kernel.sh/docs/start/quickstart
+  - https://www.kernel.sh/docs/reference/cli/auth
   - https://www.kernel.sh/docs/api-reference/browsers/create-a-browser-session.md
   - https://www.kernel.sh/benchmarks
   - https://e2e.com/docs/integrations/kernel

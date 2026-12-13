@@ -2,7 +2,7 @@
 id: smol-machines
 name: smol machines
 status: candidate
-checked_at: '2026-12-01'
+checked_at: '2026-12-13'
 homepage: https://smolmachines.com
 surfaces:
   - desktop-browser
@@ -15,8 +15,10 @@ signup:
     - not_researched
   notes: The open-source `smolvm` engine runs locally. smol cloud (managed fleets) needs an account; not checked.
 credentials:
-  kind: unknown
-  acquire: unknown
+  kind: none
+  acquire: none
+  source: https://github.com/smol-machines/smolvm
+  notes: Open-source local `smolvm` runs on your own machine with no API key.
 allowances:
   - type: unverified
     unit: unlimited

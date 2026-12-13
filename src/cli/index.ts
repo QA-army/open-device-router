@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import { costInUnits, loadState, odrHome, remainingFor, saveState, type Connection } from "../core/ledger.js";
-import { credentialStatus } from "../onboarding/catalog.js";
+import { credentialStatus, requiredEnvNames } from "../onboarding/catalog.js";
 import { route, TYPE_ORDER } from "../core/router.js";
 import { isSurface, SURFACES, type Allowance, type Provider, type Surface } from "../core/types.js";
 import { ageInDays, findProvider, loadRegistry } from "../registry/load.js";
 import { freeTiersMarkdown } from "./free-tiers.js";
-import { keysMarkdown } from "./keys.js";
+import { keysMarkdown, readmeAuthAndMinutesMarkdown } from "./keys.js";
 import { cmdBench } from "./bench-command.js";
 import { cmdShot } from "./shot-command.js";
 import { cmdOnboard } from "./onboard.js";
@@ -43,9 +43,9 @@ Keys and accounts
 Registry and planning
   odr providers [--status s] [--surface s] [--json]
   odr providers status [--json]    which accounts are connected, and metered minutes left
-  odr onboard [next|verify <id>|summary|open <id>] [--json]
-                                   walk every free provider: print the signup URL, check env
-                                   presence, record the connection. A person finishes each signup.
+  odr onboard [status|next|connect <id>|verify <id>|summary|open <id>|env-template] [--json]
+                                   one-approval onboarding for every provider: open signup URL,
+                                   verify env presence, record connection, or export .env / gh secret templates.
   odr show <id>
   odr plan (same request flags as run) [--json]   dry run: which provider, which profile, why
   odr status [--json]              connected providers and free capacity left
@@ -188,7 +188,7 @@ function cmdConnect(argv: string[]): void {
       if (c.login_command) lines.push(`   Run: ${c.login_command}`);
       if (c.location) lines.push(`   Or copy it from: ${c.location}`);
       if (c.notes) lines.push(`   Note: ${c.notes}`);
-      const names = p.hands.env?.length ? p.hands.env : (c.env ?? []);
+      const names = requiredEnvNames(p);
       if (names.length) lines.push(`   Keep it in your own environment or secret store as: ${names.join(", ")}`);
     }
     lines.push("");
@@ -196,14 +196,12 @@ function cmdConnect(argv: string[]): void {
     if (p.paid) lines.push(`   After that: ${p.paid.summary} odr will not route past the free allowance.`);
     if (p.policy.notes) lines.push(`   Terms note: ${p.policy.notes}`);
     lines.push("");
-    lines.push(`4. Then run: odr connect ${p.id} --done`);
+    lines.push(`4. Then run: odr connect ${p.id} --done (or one-command: odr onboard connect ${p.id})`);
     console.log(lines.join("\n"));
     return;
   }
 
-  const missing = p.credentials.kind === "iam_role"
-    ? credentialStatus(p).missing
-    : (p.hands.env ?? []).filter((name) => !process.env[name]);
+  const missing = credentialStatus(p).missing;
   if (missing.length > 0 && !values["skip-env-check"]) {
     fail(`${missing.join(", ")} not set. Export it, or pass --skip-env-check if the credential lives elsewhere. Values are not read.`);
   }
@@ -372,14 +370,25 @@ async function cmdKeysDoc(argv: string[]): Promise<void> {
   const { readFileSync, writeFileSync, existsSync } = await import("node:fs");
   const { join } = await import("node:path");
   const { REPO_ROOT } = await import("../registry/load.js");
+  const providers = loadValid();
   const file = join(REPO_ROOT, "docs", "keys.md");
-  const md = keysMarkdown(loadValid());
+  const md = keysMarkdown(providers);
+  const readmeFile = join(REPO_ROOT, "README.md");
+  const readme = existsSync(readmeFile) ? readFileSync(readmeFile, "utf8") : "";
+  const blockRe = /<!-- AUTH_AND_MINUTES:START -->[\s\S]*?<!-- AUTH_AND_MINUTES:END -->/;
+  const readmeBlock = readmeAuthAndMinutesMarkdown(providers);
+  const newReadme = blockRe.test(readme) ? readme.replace(blockRe, readmeBlock) : readme;
   if (values.write) {
     writeFileSync(file, md);
     console.log(`wrote ${file}`);
+    if (newReadme !== readme) {
+      writeFileSync(readmeFile, newReadme);
+      console.log(`updated ${readmeFile}`);
+    }
   } else if (values.check) {
     if (!existsSync(file) || readFileSync(file, "utf8") !== md) fail("docs/keys.md is out of date. Run `npm run docs:keys`.");
-    console.log("docs/keys.md is up to date");
+    if (newReadme !== readme) fail("README.md auth & minutes block is out of date. Run `npm run docs:keys`.");
+    console.log("docs/keys.md and README.md auth & minutes block are up to date");
   } else process.stdout.write(md);
 }
 

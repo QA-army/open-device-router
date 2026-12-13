@@ -2,7 +2,7 @@
 id: lightpanda
 name: Lightpanda
 status: candidate
-checked_at: '2026-12-01'
+checked_at: '2026-12-13'
 homepage: https://lightpanda.io
 surfaces:
   - desktop-browser
@@ -12,12 +12,17 @@ hands:
   notes: Headless browser that is not Chromium; `lightpanda serve` exposes a CDP server. e2e integration `@e2e-dev/lightpanda` runs it per worker slot. AGPL-3.0 per the GitHub repository.
 signup:
   required: true
+  url: https://console.lightpanda.io/signup
   evidence:
     - not_researched
   notes: Only the cloud offer needs an account. Self-hosting needs none.
 credentials:
-  kind: unknown
-  acquire: unknown
+  kind: api_key
+  acquire: manual_copy
+  location: Lightpanda Cloud console (emailed token generation link after signup at https://console.lightpanda.io/signup)
+  env:
+    - LPD_TOKEN
+  source: https://lightpanda.io/docs/run-on-lightpanda-cloud/getting-started
 allowances:
   - type: monthly
     amount: 600
@@ -37,5 +42,6 @@ policy:
 notes: Self-hosting is free under AGPL-3.0; not listed as a routed allowance until a driver exists.
 sources:
   - https://lightpanda.io/pricing
+  - https://lightpanda.io/docs/run-on-lightpanda-cloud/getting-started
   - https://github.com/lightpanda-io/browser
   - https://e2e.com/docs/integrations

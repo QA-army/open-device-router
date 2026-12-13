@@ -1,8 +1,22 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { emptyState } from "../src/core/ledger.js";
-import { loadRegistry } from "../src/registry/load.js";
-import { EXCLUDED, adapterOf, credentialStatus, freeMinuteSummary, nextUnconnected, onboardingCatalog } from "../src/onboarding/catalog.js";
+import { loadRegistry, REPO_ROOT } from "../src/registry/load.js";
+import {
+  EXCLUDED,
+  adapterOf,
+  approvalModeOf,
+  catalogCapacitySummary,
+  credentialStatus,
+  freeMinuteSummary,
+  nextUnconnected,
+  onboardingCatalog,
+  requiredEnvNames,
+} from "../src/onboarding/catalog.js";
 
 const { providers } = loadRegistry();
 
@@ -64,4 +78,109 @@ test("free minute summary adds minute units and leaves credits out of the total"
   assert.ok(summary.other.some((o) => o.provider === "limrun" && o.unit === "credit"));
   assert.equal(summary.total_metered_minutes, 900 + 1200);
   assert.equal(JSON.stringify(summary).includes("SECRET"), false);
+});
+
+test("every provider is scaffolded for one human approval (or 0 clicks)", () => {
+  const catalog = onboardingCatalog(providers);
+  for (const e of catalog) {
+    assert.ok(e.approval_url.startsWith("https://"), `${e.id} must have an https approval_url`);
+    assert.equal(e.one_click_command, `odr onboard connect ${e.id}`);
+    if (e.approval_mode === "none") {
+      assert.deepEqual(e.required_env, [], `${e.id} with approval_mode=none should require no env vars`);
+    } else {
+      assert.ok(e.signup_url, `${e.id} must have a signup_url`);
+      assert.ok(e.required_env.length > 0, `${e.id} must declare at least one required env var`);
+      assert.ok(e.env_template.length > 0, `${e.id} must expose env_template lines`);
+      assert.ok(e.gh_secret_commands.length > 0, `${e.id} must expose gh_secret_commands`);
+    }
+  }
+  assert.equal(approvalModeOf(providers.find((p) => p.id === "local")!), "none");
+  assert.equal(approvalModeOf(providers.find((p) => p.id === "github-actions")!), "none");
+  assert.equal(approvalModeOf(providers.find((p) => p.id === "smol-machines")!), "none");
+  assert.equal(approvalModeOf(providers.find((p) => p.id === "cloudflare-browser-rendering")!), "device_code");
+  assert.equal(approvalModeOf(providers.find((p) => p.id === "revyl")!), "device_code");
+  assert.equal(approvalModeOf(providers.find((p) => p.id === "kernel")!), "browser_login");
+  assert.equal(approvalModeOf(providers.find((p) => p.id === "aws-device-farm")!), "iam_role");
+});
+
+test("credentialStatus checks requiredEnvNames across built and stub providers without leaking values", () => {
+  const browserbase = providers.find((p) => p.id === "browserbase")!;
+  assert.deepEqual(requiredEnvNames(browserbase), ["BROWSERBASE_API_KEY"]);
+  assert.equal(credentialStatus(browserbase, { BROWSERBASE_API_KEY: "bb-secret-123" }).ready, true);
+  assert.equal(JSON.stringify(credentialStatus(browserbase, { BROWSERBASE_API_KEY: "bb-secret-123" })).includes("bb-secret-123"), false);
+
+  const hyperbrowser = providers.find((p) => p.id === "hyperbrowser")!;
+  assert.deepEqual(requiredEnvNames(hyperbrowser), ["HYPERBROWSER_API_KEY"]);
+  assert.equal(credentialStatus(hyperbrowser, {}).ready, false);
+  assert.equal(credentialStatus(hyperbrowser, { HYPERBROWSER_API_KEY: "hb-secret" }).ready, true);
+
+  const sauce = providers.find((p) => p.id === "sauce-labs")!;
+  assert.deepEqual(requiredEnvNames(sauce), ["SAUCE_USERNAME", "SAUCE_ACCESS_KEY"]);
+  assert.deepEqual(credentialStatus(sauce, { SAUCE_USERNAME: "me" }).missing, ["SAUCE_ACCESS_KEY"]);
+  assert.equal(credentialStatus(sauce, { SAUCE_USERNAME: "me", SAUCE_ACCESS_KEY: "top-secret" }).ready, true);
+
+  const smol = providers.find((p) => p.id === "smol-machines")!;
+  assert.equal(credentialStatus(smol, {}).ready, true);
+});
+
+test("catalogCapacitySummary deterministically tallies free capacity across the registry", () => {
+  const cap = catalogCapacitySummary(providers);
+  assert.equal(cap.total_providers, providers.length);
+  assert.equal(cap.built_drivers + cap.stub_providers, cap.total_providers);
+  assert.ok(cap.unlimited_providers.includes("local"));
+  assert.ok(cap.unlimited_providers.includes("github-actions"));
+  assert.ok(cap.recurring_monthly_minutes >= 1200);
+  assert.equal(cap.recurring_daily_minutes, 10);
+  assert.ok(cap.one_time_minutes_min >= 1000);
+  assert.ok(cap.one_time_minutes_max >= cap.one_time_minutes_min);
+  assert.ok(cap.rated_allowances.some((r) => r.provider === "kernel"));
+  assert.ok(cap.rated_allowances.some((r) => r.provider === "steel"));
+});
+
+test("CLI odr onboard connect handles 0-click, awaiting approval, and ready flows without leaking values", () => {
+  const home = mkdtempSync(join(tmpdir(), "odr-onboard-cli-"));
+  const cli = join(REPO_ROOT, "dist", "cli", "index.js");
+  try {
+    const localRes = spawnSync(process.execPath, [cli, "onboard", "connect", "local", "--json"], {
+      env: { ...process.env, ODR_HOME: home },
+      encoding: "utf8",
+    });
+    assert.equal(localRes.status, 0, localRes.stderr);
+    const localJson = JSON.parse(localRes.stdout);
+    assert.equal(localJson.status, "connected");
+    assert.equal(localJson.approval_mode, "none");
+
+    const envNoRevyl: NodeJS.ProcessEnv = { ...process.env, ODR_HOME: home };
+    delete envNoRevyl.REVYL_API_KEY;
+    const waitRes = spawnSync(process.execPath, [cli, "onboard", "connect", "revyl", "--no-open", "--json"], {
+      env: envNoRevyl,
+      encoding: "utf8",
+    });
+    assert.equal(waitRes.status, 2);
+    const waitJson = JSON.parse(waitRes.stdout);
+    assert.equal(waitJson.status, "awaiting_human_approval");
+    assert.equal(waitJson.approval_url, "https://app.revyl.ai/");
+    assert.deepEqual(waitJson.missing_env, ["REVYL_API_KEY"]);
+    assert.deepEqual(waitJson.gh_secret_commands, ["gh secret set REVYL_API_KEY"]);
+
+    const readyRes = spawnSync(process.execPath, [cli, "onboard", "connect", "revyl", "--no-open", "--json"], {
+      env: { ...envNoRevyl, REVYL_API_KEY: "super-secret-value-never-echo" },
+      encoding: "utf8",
+    });
+    assert.equal(readyRes.status, 0, readyRes.stderr);
+    assert.equal(readyRes.stdout.includes("super-secret-value-never-echo"), false);
+    const readyJson = JSON.parse(readyRes.stdout);
+    assert.equal(readyJson.status, "connected");
+    assert.equal(readyJson.total_metered_minutes, 1200);
+
+    const tplRes = spawnSync(process.execPath, [cli, "onboard", "env-template", "--github"], {
+      env: envNoRevyl,
+      encoding: "utf8",
+    });
+    assert.equal(tplRes.status, 0, tplRes.stderr);
+    assert.ok(tplRes.stdout.includes("gh secret set APPETIZE_API_TOKEN"));
+    assert.equal(tplRes.stdout.includes("gh secret set REVYL_API_KEY"), false, "already-connected revyl is omitted by default");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });
