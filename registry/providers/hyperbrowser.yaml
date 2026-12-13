@@ -2,22 +2,31 @@
 id: hyperbrowser
 name: Hyperbrowser
 status: candidate
-checked_at: '2026-11-29'
+checked_at: '2026-12-13'
 homepage: https://www.hyperbrowser.ai
 surfaces:
   - desktop-browser
 hands:
   kind: cdp-passthrough
   surfaces: [desktop-browser]
+  env:
+    - HYPERBROWSER_API_KEY
   source: https://www.hyperbrowser.ai/docs/sessions/playwright
   notes: The host supplies a scoped CDP connection through its admitted attempt. Sessions also return `liveUrl` to view the session in real time.
 signup:
   required: true
+  url: https://app.hyperbrowser.ai
   evidence:
     - not_researched
 credentials:
-  kind: unknown
-  acquire: unknown
+  kind: api_key
+  acquire: browser_login
+  login_command: hx auth login
+  location: Hyperbrowser Dashboard (https://app.hyperbrowser.ai)
+  env:
+    - HYPERBROWSER_API_KEY
+  source: https://www.hyperbrowser.ai/docs/quickstart
+  notes: REST, SDK, and ODR use `HYPERBROWSER_API_KEY` (`x-api-key` header). The `hx` CLI also supports interactive browser sign-in via `hx auth login`.
 allowances:
   - type: unverified
     amount: 5000
@@ -67,6 +76,7 @@ policy:
   third_party_access: unknown
 sources:
   - https://www.hyperbrowser.ai/pricing
+  - https://www.hyperbrowser.ai/docs/quickstart
   - https://www.hyperbrowser.ai/docs/sessions/playwright
   - https://www.hyperbrowser.ai/docs/sessions/create
   - https://www.hyperbrowser.ai/docs/api-reference/get-session-by-id

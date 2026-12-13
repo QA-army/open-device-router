@@ -2,7 +2,7 @@
 id: browser-use-cloud
 name: Browser Use Cloud
 status: candidate
-checked_at: '2026-11-22'
+checked_at: '2026-12-13'
 homepage: https://browser-use.com
 surfaces:
   - desktop-browser
@@ -11,11 +11,18 @@ hands:
   notes: Connection protocol not verified in this pass.
 signup:
   required: true
+  url: https://cloud.browser-use.com/new-api-key
   evidence:
     - not_researched
 credentials:
-  kind: unknown
-  acquire: unknown
+  kind: api_key
+  acquire: browser_login
+  login_command: browser-use login
+  location: Browser Use Cloud > Settings > API Keys (https://cloud.browser-use.com/new-api-key)
+  env:
+    - BROWSER_USE_API_KEY
+  source: https://docs.browser-use.com/cloud/quickstart
+  notes: CLI supports `browser-use login` (or `browser-use login --device-code` over SSH); REST and SDKs read `BROWSER_USE_API_KEY`.
 allowances:
   - type: one_time
     amount: 1
@@ -33,3 +40,5 @@ policy:
   third_party_access: unknown
 sources:
   - https://browser-use.com/pricing
+  - https://docs.browser-use.com/cloud/quickstart
+  - https://docs.browser-use.com/open-source/quickstart

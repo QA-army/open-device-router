@@ -2,12 +2,14 @@
 id: azure-playwright-workspaces
 name: Azure Playwright Workspaces
 status: researched
-checked_at: '2026-11-22'
+checked_at: '2026-12-13'
 homepage: https://learn.microsoft.com/en-us/azure/app-testing/playwright-workspaces/overview-what-is-microsoft-playwright-workspaces
 surfaces:
   - desktop-browser
 hands:
   kind: playwright-connect
+  env:
+    - PLAYWRIGHT_SERVICE_URL
   notes: Playwright tests connect to service-hosted browsers.
 signup:
   required: true
@@ -38,9 +40,14 @@ signup:
   notes: A temporary $1 verification hold may be placed on the card. One free account per new customer.
 credentials:
   kind: cloud_account
-  acquire: manual_copy
-  location: Azure subscription and a Playwright workspace; needs Owner or Contributor role
-  source: https://learn.microsoft.com/en-us/azure/app-testing/playwright-workspaces/how-to-try-playwright-workspaces-free
+  acquire: browser_login
+  login_command: az login
+  location: Azure portal > Playwright workspace > Get Started (endpoint URL) and Settings > Access Management (optional access token)
+  env:
+    - PLAYWRIGHT_SERVICE_URL
+    - PLAYWRIGHT_SERVICE_ACCESS_TOKEN
+  source: https://learn.microsoft.com/en-us/azure/app-testing/playwright-workspaces/how-to-manage-authentication
+  notes: Microsoft Entra ID (`az login` locally or service principal in CI) plus `PLAYWRIGHT_SERVICE_URL` is the default recommended path; `PLAYWRIGHT_SERVICE_ACCESS_TOKEN` is disabled by default and optional.
 allowances:
   - type: one_time
     amount: 100
@@ -58,4 +65,6 @@ notes: The trial converts to paid automatically when a limit is exceeded, so the
   hard-stop before the limit.
 sources:
   - https://learn.microsoft.com/en-us/azure/app-testing/playwright-workspaces/how-to-try-playwright-workspaces-free
+  - https://learn.microsoft.com/en-us/azure/app-testing/playwright-workspaces/how-to-manage-authentication
+  - https://learn.microsoft.com/en-us/azure/app-testing/playwright-workspaces/quickstart-automate-end-to-end-testing
   - https://azure.microsoft.com/en-us/pricing/purchase-options/azure-account

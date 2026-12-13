@@ -2,7 +2,7 @@
 id: run-cloud
 name: Run Cloud
 status: candidate
-checked_at: '2026-11-26'
+checked_at: '2026-12-13'
 homepage: https://run.cloud/
 surfaces:
   - ios-simulator
@@ -13,16 +13,21 @@ hands:
     Onboarding stub.
 signup:
   required: true
+  url: https://run.cloud/login/
   evidence:
     - not_researched
   card_required: false
   phone_required: unknown
-  notes: The pricing page says the starting allowance needs no card. The signup form was not opened,
-    so there is no signup URL yet.
+  notes: The pricing page says the starting allowance needs no card. The signup form itself was not opened.
 credentials:
-  kind: unknown
-  acquire: unknown
-  notes: The pricing page does not name an env var.
+  kind: api_key
+  acquire: browser_login
+  login_command: runcloud login
+  location: Run Cloud dashboard (https://run.cloud/dashboard)
+  env:
+    - RUN_CLOUD_API_KEY
+  source: https://docs.run.cloud/cli/quickstart
+  notes: CLI supports interactive `runcloud login`; SDK and CI read `RUN_CLOUD_API_KEY`.
 allowances:
   - type: one_time
     amount: 5
@@ -46,3 +51,4 @@ policy:
   third_party_access: unknown
 sources:
   - https://run.cloud/pricing/
+  - https://docs.run.cloud/cli/quickstart

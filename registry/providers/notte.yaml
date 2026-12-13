@@ -2,7 +2,7 @@
 id: notte
 name: Notte
 status: candidate
-checked_at: '2026-12-01'
+checked_at: '2026-12-13'
 homepage: https://www.notte.cc
 surfaces:
   - desktop-browser
@@ -11,13 +11,19 @@ hands:
   notes: e2e integration `@e2e-dev/notte` opens one cloud browser session per test attempt. Protocol not verified in this pass.
 signup:
   required: true
+  url: https://console.notte.cc/apikeys
   evidence:
     - not_researched
   card_required: false
   notes: Card requirement is from the pricing page ("without a card"). The signup form itself has not been checked.
 credentials:
-  kind: unknown
-  acquire: unknown
+  kind: api_key
+  acquire: manual_copy
+  login_command: notte login
+  location: Notte Console > API keys (https://console.notte.cc/apikeys)
+  env:
+    - NOTTE_API_KEY
+  source: https://docs.notte.cc/api-reference/authentication
 allowances:
   - type: one_time
     amount: 10
@@ -36,4 +42,5 @@ policy:
   third_party_access: unknown
 sources:
   - https://www.notte.cc/pricing
+  - https://docs.notte.cc/api-reference/authentication
   - https://e2e.com/docs/integrations

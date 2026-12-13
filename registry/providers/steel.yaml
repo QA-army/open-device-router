@@ -2,27 +2,33 @@
 id: steel
 name: Steel
 status: candidate
-checked_at: '2026-12-07'
+checked_at: '2026-12-13'
 homepage: https://steel.dev
 surfaces:
   - desktop-browser
 hands:
   kind: cdp-passthrough
   surfaces: [desktop-browser]
+  env:
+    - STEEL_API_KEY
   source: https://docs.steel.dev/overview/sessions-api/overview
   notes: Chromium sessions over CDP (`websocketUrl`) with live viewer (`sessionViewerUrl`).
 signup:
   required: true
+  url: https://app.steel.dev/sign-up
   evidence:
     - not_researched
   card_required: false
   notes: Card requirement is from the pricing page. The signup form itself has not been checked.
 credentials:
   kind: api_key
-  acquire: manual_copy
+  acquire: browser_login
+  login_command: steel login
+  location: Steel dashboard > Organization > API Keys (https://app.steel.dev/settings/api-keys)
   env:
     - STEEL_API_KEY
-  source: https://docs.steel.dev/overview/sessions-api/overview
+  source: https://steel.dev/docs/account/api-keys
+  notes: Steel CLI accepts `steel login`; REST, SDK, CI, and ODR use `STEEL_API_KEY` (`steel-api-key` header).
 allowances:
   - type: one_time
     amount: 30
@@ -64,4 +70,5 @@ policy:
   third_party_access: unknown
 sources:
   - https://steel.dev/pricing
+  - https://steel.dev/docs/account/api-keys
   - https://docs.steel.dev/overview/sessions-api/overview

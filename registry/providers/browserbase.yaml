@@ -9,6 +9,8 @@ surfaces:
 hands:
   kind: cdp-passthrough
   surfaces: [desktop-browser]
+  env:
+    - BROWSERBASE_API_KEY
   source: https://docs.browserbase.com/introduction/getting-started
   notes: Chromium sessions over CDP (`connectUrl`); live view URL via `GET /v1/sessions/{id}/debug` (`debuggerFullscreenUrl`).
 signup:

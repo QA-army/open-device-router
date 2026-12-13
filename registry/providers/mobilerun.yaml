@@ -2,7 +2,7 @@
 id: mobilerun
 name: Mobilerun
 status: candidate
-checked_at: '2026-11-26'
+checked_at: '2026-12-13'
 homepage: https://mobilerun.ai/
 surfaces:
   - android-real
@@ -19,9 +19,12 @@ signup:
   phone_required: unknown
   notes: Pricing page links "Start free" to https://cloud.mobilerun.ai. The form was not opened.
 credentials:
-  kind: unknown
-  acquire: unknown
-  notes: The pricing and credits pages do not name an env var.
+  kind: api_key
+  acquire: manual_copy
+  location: Mobilerun Cloud dashboard > API Keys (`dr_sk_...`)
+  env:
+    - MOBILERUN_API_KEY
+  source: https://docs.mobilerun.ai/api-keys
 allowances:
   - type: monthly
     amount: 60
@@ -50,3 +53,5 @@ policy:
 sources:
   - https://mobilerun.ai/pricing/
   - https://docs.mobilerun.ai/credits
+  - https://docs.mobilerun.ai/api-keys
+  - https://docs.mobilerun.ai/cloud/quickstart

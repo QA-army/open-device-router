@@ -2,7 +2,7 @@
 id: sauce-labs
 name: Sauce Labs
 status: researched
-checked_at: '2026-11-22'
+checked_at: '2026-12-13'
 homepage: https://saucelabs.com
 surfaces:
   - android-real
@@ -36,9 +36,11 @@ signup:
 credentials:
   kind: username_access_key
   acquire: manual_copy
-  location: Account > User settings
-  source: https://docs.saucelabs.com/basics/acct-team-mgmt/managing-user-info/
-  notes: Environment variable names were not verified in this pass.
+  location: Account > User settings (https://app.saucelabs.com/user-settings)
+  env:
+    - SAUCE_USERNAME
+    - SAUCE_ACCESS_KEY
+  source: https://docs.saucelabs.com/basics/environment-variables/
 allowances:
   - type: one_time
     amount: 60
@@ -61,5 +63,6 @@ policy:
 sources:
   - https://saucelabs.com/sign-up
   - https://docs.saucelabs.com/basics/acct-team-mgmt/managing-user-info/
+  - https://docs.saucelabs.com/basics/environment-variables/
   - https://saucelabs.com/doc/support-policy
   - https://saucelabs.com/doc/terms-of-service
