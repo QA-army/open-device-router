@@ -10,7 +10,7 @@ If the person wants every free device integration connected, follow [docs/onboar
 
 OpenDeviceRouter (`odr`) decides where a browser or mobile session runs and owns its lifecycle: reserve, allocate, install, launch, first frame, heartbeat, release, verify closure, receipt (`odr.receipt/v1`). It holds a provider registry, a deterministic router, a locked local ledger, thin drivers over `agent-device` and the Appetize CLI, a Node SDK (including `opendevicerouter/midscene`), and a benchmark harness.
 
-It stands alone at [opendevicerouter.com](https://opendevicerouter.com) and serves as the first-class Rung 0 device-session layer inside [`QA-army/qa.army`](https://github.com/QA-army/qa.army). It does **not** implement raw device control, host devices, store test memory, or judge test results — keep all changes strictly inside session routing, lifecycle, registry facts, and closure verification.
+It stands alone at [opendevicerouter.com](https://opendevicerouter.com) (`MIT`) and serves as the first-class Rung 0 device-session layer inside [`QA-army/qa.army`](https://github.com/QA-army/qa.army) (`AGPL-3.0-only` root, `MIT` subpackages per `NOTICE`). It does **not** implement raw device control, host devices, store test memory, or judge test results — keep all changes strictly inside session routing, lifecycle, registry facts, and closure verification. Community Discord: https://discord.gg/8RVerm2eF.
 
 ## Sources of truth
 
