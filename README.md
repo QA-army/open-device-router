@@ -6,7 +6,7 @@ One call gets your agent or test runner an iOS Simulator or Android device from 
 
 [Benchmarks](#benchmarks-measured-on-public-ci) · [Free minutes & auth keys](#free-minutes-auth-and-api-keys) · [One-approval onboarding](#connect-every-free-provider-one-human-approval) · [Quick start](#quick-start) · [Get keys](docs/keys.md) · [SDK](#sdk) · [Midscene](#midscene) · [For agents](#for-agents) · [Soul](SOUL.md) · [Roadmap](ROADMAP.md)
 
-> **Pre-release (0.1.0).** What is measured and what is only vendor-documented is labelled throughout.
+> **Release (0.1.1).** What is measured and what is only vendor-documented is labelled throughout.
 
 ## Benchmarks (measured on public CI)
 
@@ -106,7 +106,16 @@ Device control is [agent-device](https://github.com/callstack/agent-device) (MIT
 
 ## Quick start
 
-With Node.js 22.12 or newer, run `npx opendevicerouter providers` to list providers. To work from a source checkout:
+With Node.js 22.12 or newer, install globally or run with `npx`:
+
+```sh
+npm install -g opendevicerouter@0.1.1
+odr providers
+# or without a global install:
+npx opendevicerouter@0.1.1 providers
+```
+
+To work from a source checkout:
 
 ```sh
 git clone https://github.com/QA-army/open-device-router.git
@@ -251,9 +260,9 @@ The most useful contribution is a correction to a provider entry, with a link to
 
 ## Ecosystem, license, and affiliation
 
-MIT. Built by [Perirun](https://perirun.com) and maintained by [QA.army](https://www.qa.army) ([opendevicerouter.com](https://opendevicerouter.com)).
+MIT. Built by [Perirun](https://perirun.com) and maintained by [QA.army](https://www.qa.army) ([opendevicerouter.com](https://opendevicerouter.com)) · Community [Discord](https://discord.gg/8RVerm2eF).
 
-OpenDeviceRouter stands alone as a `$0` session router for any coding agent or runner, and serves as the first-class device/browser routing layer inside the MIT self-hosted [QA-army/qa.army](https://github.com/QA-army/qa.army) platform alongside [QA-army/cli](https://github.com/QA-army/cli), [QA-army/mcp](https://github.com/QA-army/mcp), and [QA-army/skills](https://github.com/QA-army/skills). OpenDeviceRouter decides where a session runs, keeps it alive, and proves closure (`odr.receipt/v1`); orchestrating durable Test workflows, run memory, PR gates, and human-reviewed draft fix PRs belongs to `qa.army` (self-hosted MIT and Cloud) and [Perirun](https://perirun.com) (air-gapped enterprise perimeters).
+OpenDeviceRouter stands alone as a `$0` session router for any coding agent or runner, and serves as the first-class device/browser routing layer inside the `AGPL-3.0-only` self-hosted [QA-army/qa.army](https://github.com/QA-army/qa.army) platform (with `MIT` subpackages per `NOTICE`) alongside [QA-army/cli](https://github.com/QA-army/cli) (`MIT`), [QA-army/mcp](https://github.com/QA-army/mcp) (`MIT`), and [QA-army/skills](https://github.com/QA-army/skills) (`MIT`). OpenDeviceRouter decides where a session runs, keeps it alive, and proves closure (`odr.receipt/v1`); orchestrating durable Test workflows, run memory, PR gates, and human-reviewed draft fix PRs belongs to `qa.army` (self-hosted `AGPL-3.0-only` and Cloud) and [Perirun](https://perirun.com) (air-gapped enterprise perimeters).
 
 Not affiliated with, sponsored by, or endorsed by any provider or tool named here. Product names are used only to identify the services described.
 

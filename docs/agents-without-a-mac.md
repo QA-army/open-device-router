@@ -2,7 +2,7 @@
 
 A coding agent running in a Linux sandbox (a cloud agent, a container, a CI job on Ubuntu) cannot boot an iOS Simulator: it needs macOS and Xcode. Android emulators need KVM, which most sandboxes do not expose. This page lists the routes odr knows about, what each costs, and whose account it runs on.
 
-Status: odr 0.1.0, pre-release. "Measured" below means a public CI result in [bench/RESULTS.md](../bench/RESULTS.md). Everything else is labelled.
+Status: odr 0.1.1. "Measured" below means a public CI result in [bench/RESULTS.md](../bench/RESULTS.md). Everything else is labelled.
 
 ## Routes, in the order odr tries them
 
