@@ -42,5 +42,5 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: npm-package
-          path: ${{ runner.temp }}/opendevicerouter-*.tgz
+          path: ${{ runner.temp }}/qa-army-opendevicerouter-*.tgz
           if-no-files-found: error

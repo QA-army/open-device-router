@@ -2,7 +2,7 @@
 
 A coding agent running in a Linux sandbox (a cloud agent, a container, a CI job on Ubuntu) cannot boot an iOS Simulator: it needs macOS and Xcode. Android emulators need KVM, which most sandboxes do not expose. This page lists the routes odr knows about, what each costs, and whose account it runs on.
 
-Status: odr 0.1.1. "Measured" below means a public CI result in [bench/RESULTS.md](../bench/RESULTS.md). Everything else is labelled.
+Status: odr 0.1.2. "Measured" below means a public CI result in [bench/RESULTS.md](../bench/RESULTS.md). Everything else is labelled.
 
 ## Routes, in the order odr tries them
 
@@ -35,14 +35,14 @@ Revyl, Limrun and GitHub's terms restrict giving other parties access to your ac
 
 It does not allocate devices. The agent plans with `plan_route`, then runs `odr run` (or the SDK) as a normal command, so device sessions stay visible in your shell and your CI logs.
 
-Until odr is on npm, run it from the repository:
+Run it over MCP with `npx`:
 
 ```json
 {
   "mcpServers": {
     "odr": {
       "command": "npx",
-      "args": ["-y", "github:QA-army/open-device-router", "mcp"]
+      "args": ["-y", "@qa-army/opendevicerouter", "mcp"]
     }
   }
 }
@@ -67,7 +67,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: npm i -g github:QA-army/open-device-router agent-device
+      - run: npm i -g @qa-army/opendevicerouter agent-device
       - run: odr connect github-actions --done
       - run: xcodebuild -scheme App -sdk iphonesimulator -derivedDataPath build build
       # The first iOS session also builds agent-device's XCTest runner, which takes minutes.

@@ -67,7 +67,7 @@ A session file where no sample reached a device is treated like a cold-boot run 
 
 ## SimBench (`odr bench`, schema `simbench/v1`)
 
-A benchmark anyone can run on their own Mac or Linux box with `npx opendevicerouter bench`, and that CI runs weekly on GitHub-hosted runner images (`bench-simbench-matrix`). It drives the platform tools directly (`xcrun simctl`; Android `emulator` and `adb`), not the session SDK, so it needs no agent-device install and measures the machine rather than a driver.
+A benchmark anyone can run on their own Mac or Linux box with `npx @qa-army/opendevicerouter bench`, and that CI runs weekly on GitHub-hosted runner images (`bench-simbench-matrix`). It drives the platform tools directly (`xcrun simctl`; Android `emulator` and `adb`), not the session SDK, so it needs no agent-device install and measures the machine rather than a driver.
 
 Definitions. Every time is milliseconds from the start of the sample unless the field ends in `_step_ms`, which is the step alone.
 
@@ -121,9 +121,9 @@ On GitHub-hosted runners: fork the repository and run the `bench-github-runners`
 On your own machine, SimBench:
 
 ```sh
-npx opendevicerouter bench                 # iOS on macOS, Android elsewhere; 3 cold + 3 warm
-npx opendevicerouter bench --parallel 1,2,4
-npx opendevicerouter bench submit simbench-results/<file>.json   # optional: opens a public issue
+npx @qa-army/opendevicerouter bench                 # iOS on macOS, Android elsewhere; 3 cold + 3 warm
+npx @qa-army/opendevicerouter bench --parallel 1,2,4
+npx @qa-army/opendevicerouter bench submit simbench-results/<file>.json   # optional: opens a public issue
 ```
 
 The older cold-boot runners:

@@ -2,7 +2,7 @@
 
 A coding agent uses this page to connect every provider in the registry with **one human approval** per provider (or 0 clicks for `local`, `github-actions`, and `smol-machines`). The person signs up. odr never submits a form, never accepts terms, and never reads a credential value.
 
-Machine-readable catalog: `odr onboard --json`, or `import { onboardingCatalog, freeMinuteSummary, catalogCapacitySummary } from "opendevicerouter/onboard"`.
+Machine-readable catalog: `odr onboard --json`, or `import { onboardingCatalog, freeMinuteSummary, catalogCapacitySummary } from "@qa-army/opendevicerouter/onboard"`.
 
 ## One-approval loop
 

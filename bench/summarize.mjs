@@ -219,7 +219,7 @@ if (self.length > 0) {
   lines.push("## SimBench: self-reported");
   lines.push("");
   lines.push(
-    "Submitted by people running `npx opendevicerouter bench` on their own machines. Each file passed the schema and a consistency check (the summary is recomputed from the raw samples). Nobody reproduced them, so they are not compared with the CI-verified table.",
+    "Submitted by people running `npx @qa-army/opendevicerouter bench` on their own machines. Each file passed the schema and a consistency check (the summary is recomputed from the raw samples). Nobody reproduced them, so they are not compared with the CI-verified table.",
   );
   lines.push("");
   lines.push("| Submitted | Platform | Target | Chip | RAM | Xcode | Power | Cold OK | Cold run to first frame | Warm | Parallel (max N) | Issue | Raw |");
@@ -531,7 +531,7 @@ if (ci.length > 0) {
 }
 block.push(
   "",
-  "Small samples; read the limits in [bench/METHODOLOGY.md](bench/METHODOLOGY.md). Cloud providers stay out of published benchmark tables until their terms allow publication (see `bench/leaderboard.json` policy gates). Run `npx opendevicerouter bench` to measure your own Mac or Linux host.",
+  "Small samples; read the limits in [bench/METHODOLOGY.md](bench/METHODOLOGY.md). Cloud providers stay out of published benchmark tables until their terms allow publication (see `bench/leaderboard.json` policy gates). Run `npx @qa-army/opendevicerouter bench` to measure your own Mac or Linux host.",
   "<!-- MEASURED:END -->",
 );
 const readme = existsSync(readmeFile) ? readFileSync(readmeFile, "utf8") : "";

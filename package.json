@@ -1,6 +1,6 @@
 {
-  "name": "opendevicerouter",
-  "version": "0.1.1",
+  "name": "@qa-army/opendevicerouter",
+  "version": "0.1.2",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/",
@@ -14,6 +14,7 @@
     "url": "git+https://github.com/QA-army/open-device-router.git"
   },
   "bin": {
+    "opendevicerouter": "dist/cli/index.js",
     "odr": "dist/cli/index.js"
   },
   "engines": {

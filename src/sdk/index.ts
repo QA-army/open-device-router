@@ -1,4 +1,4 @@
-// Public SDK. `import { allocate } from "opendevicerouter"`.
+// Public SDK. `import { allocate } from "@qa-army/opendevicerouter"`.
 export { allocate, withSession, sweep, sweepReservation, OdrSession, RouteRefusedError, SessionError } from "../session/session.js";
 export type { AllocateOptions, SweepResult } from "../session/session.js";
 export type { Receipt, Outcome } from "../session/receipt.js";
