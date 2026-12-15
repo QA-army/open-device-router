@@ -28,7 +28,7 @@ try {
 } catch {
   fail("The Result field is not valid JSON.");
 }
-if (data?.schema !== "simbench/v1") fail("The result is not a simbench/v1 file. Run `npx opendevicerouter bench` and paste the JSON it writes.");
+if (data?.schema !== "simbench/v1") fail("The result is not a simbench/v1 file. Run `npx @qa-army/opendevicerouter bench` and paste the JSON it writes.");
 if (data.tier !== "self-reported") fail("Issues can only add self-reported results.");
 if (data.platform !== "ios" && data.platform !== "android") fail("platform must be ios or android");
 if (data.submission) fail("submission is added by this workflow; remove it from the file.");

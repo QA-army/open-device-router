@@ -34,8 +34,8 @@ jobs:
             --event push --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
           [[ "$run_id" =~ ^[0-9]+$ ]]
           gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name npm-package
-          archives=(opendevicerouter-*.tgz)
+          archives=(qa-army-opendevicerouter-*.tgz)
           [[ ${#archives[@]} -eq 1 && -f "${archives[0]}" ]]
           echo "$REVIEWED_SHA256  ${archives[0]}" | sha256sum --check
       - name: Publish the verified archive using OIDC
-        run: npm publish --registry=https://registry.npmjs.org --access public --provenance --ignore-scripts opendevicerouter-*.tgz
+        run: npm publish --registry=https://registry.npmjs.org --access public --provenance --ignore-scripts qa-army-opendevicerouter-*.tgz

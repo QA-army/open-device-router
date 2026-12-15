@@ -1,4 +1,4 @@
-// `import { onboardingCatalog, freeMinuteSummary, catalogCapacitySummary } from "opendevicerouter/onboard"`.
+// `import { onboardingCatalog, freeMinuteSummary, catalogCapacitySummary } from "@qa-army/opendevicerouter/onboard"`.
 export {
   EXCLUDED,
   LAUNCH_ORDER,

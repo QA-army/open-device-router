@@ -1,14 +1,14 @@
 # OpenDeviceRouter
 
-> Session router for coding agents and test runners. Allocates an iOS Simulator, Android emulator or cloud device from the user's own machine, a free GitHub runner, or a device cloud the user has an account with (Appetize, Revyl, Limrun, AWS Device Farm). Installs a build, waits for the first usable screenshot, exposes screenshot, tap, type, swipe and key input, releases the device on every exit path, verifies closure, and writes a versioned receipt. Free-only routing by default. MIT. Release 0.1.1: `npm install -g opendevicerouter@0.1.1` or `npx opendevicerouter@0.1.1 providers`.
+> Session router for coding agents and test runners. Allocates an iOS Simulator, Android emulator or cloud device from the user's own machine, a free GitHub runner, or a device cloud the user has an account with (Appetize, Revyl, Limrun, AWS Device Farm). Installs a build, waits for the first usable screenshot, exposes screenshot, tap, type, swipe and key input, releases the device on every exit path, verifies closure, and writes a versioned receipt. Free-only routing by default. MIT. Release 0.1.2: `npm install -g @qa-army/opendevicerouter@0.1.2` or `npx @qa-army/opendevicerouter@0.1.2 providers`.
 
 - Repository: https://github.com/QA-army/open-device-router
-- Install: `npm install -g opendevicerouter@0.1.1` (or from source: `git clone https://github.com/QA-army/open-device-router && cd open-device-router && npm install && npm run build && npm link && npm i agent-device`)
+- Install: `npm install -g @qa-army/opendevicerouter@0.1.2` (or from source: `git clone https://github.com/QA-army/open-device-router && cd open-device-router && npm install && npm run build && npm link && npm i agent-device`)
 - Check setup: `odr doctor`
 - Keys for every provider (signup URL, auth mode, key location, env var, gh secret line): `odr keys --all`, `odr onboard env-template [--github]`, or docs/keys.md
-- Connect every free provider with one human approval (0 clicks for local/CI): `odr onboard connect <id>` or `odr onboard` / docs/onboarding.md. The person finishes each signup. Stubs are recorded and not started. SDK: `import { onboardingCatalog, freeMinuteSummary, catalogCapacitySummary } from "opendevicerouter/onboard"`
+- Connect every free provider with one human approval (0 clicks for local/CI): `odr onboard connect <id>` or `odr onboard` / docs/onboarding.md. The person finishes each signup. Stubs are recorded and not started. SDK: `import { onboardingCatalog, freeMinuteSummary, catalogCapacitySummary } from "@qa-army/opendevicerouter/onboard"`
 - Run a session around a command: `odr run --platform android --build app.apk --minutes 10 -- <cmd>` (exit 0 ok, 3 refused, 4 failed, 5 closure unverified)
-- SDK: `import { allocate, withSession, attach } from "opendevicerouter"`; Midscene: `import { midsceneInterface } from "opendevicerouter/midscene"`
+- SDK: `import { allocate, withSession, attach } from "@qa-army/opendevicerouter"`; Midscene: `import { midsceneInterface } from "@qa-army/opendevicerouter/midscene"`
 - Clean up dead sessions: `odr sweep`
 - MCP (read-only, stdio): `odr mcp` with tools plan_route, read_ledger, list_providers
 

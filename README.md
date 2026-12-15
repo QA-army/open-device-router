@@ -6,7 +6,7 @@ One call gets your agent or test runner an iOS Simulator or Android device from 
 
 [Benchmarks](#benchmarks-measured-on-public-ci) · [Free minutes & auth keys](#free-minutes-auth-and-api-keys) · [One-approval onboarding](#connect-every-free-provider-one-human-approval) · [Quick start](#quick-start) · [Get keys](docs/keys.md) · [SDK](#sdk) · [Midscene](#midscene) · [For agents](#for-agents) · [Soul](SOUL.md) · [Roadmap](ROADMAP.md)
 
-> **Release (0.1.1).** What is measured and what is only vendor-documented is labelled throughout.
+> **Release (0.1.2).** What is measured and what is only vendor-documented is labelled throughout.
 
 ## Benchmarks (measured on public CI)
 
@@ -31,7 +31,7 @@ Fresh device boot without an app install, pooled across all public CI runs to da
 | GitHub-hosted runner (`ubuntu-24.04`) | `android-emulator` | pixel_6, Android API 34 | 4 | 20 | 0 (0.0%) | **33.2 s** | 38.3 s | 33.8 s | 1.6 s | 2026-11-30 |
 | GitHub-hosted runner (`macos-15`) | `ios-simulator` | iPhone 17, iOS 26.2 | 4 | 20 | 0 (0.0%) | **89.3 s** | 148.4 s | 167.0 s | 11.7 s | 2026-11-30 |
 
-Small samples; read the limits in [bench/METHODOLOGY.md](bench/METHODOLOGY.md). Cloud providers stay out of published benchmark tables until their terms allow publication (see `bench/leaderboard.json` policy gates). Run `npx opendevicerouter bench` to measure your own Mac or Linux host.
+Small samples; read the limits in [bench/METHODOLOGY.md](bench/METHODOLOGY.md). Cloud providers stay out of published benchmark tables until their terms allow publication (see `bench/leaderboard.json` policy gates). Run `npx @qa-army/opendevicerouter bench` to measure your own Mac or Linux host.
 <!-- MEASURED:END -->
 
 ## Free minutes, auth, and API keys
@@ -109,10 +109,10 @@ Device control is [agent-device](https://github.com/callstack/agent-device) (MIT
 With Node.js 22.12 or newer, install globally or run with `npx`:
 
 ```sh
-npm install -g opendevicerouter@0.1.1
+npm install -g @qa-army/opendevicerouter@0.1.2
 odr providers
 # or without a global install:
-npx opendevicerouter@0.1.1 providers
+npx @qa-army/opendevicerouter@0.1.2 providers
 ```
 
 To work from a source checkout:
@@ -122,7 +122,7 @@ git clone https://github.com/QA-army/open-device-router.git
 cd open-device-router
 npm install && npm run build && npm link     # puts `odr` on your PATH
 npm i agent-device                           # device control for local and agent-device clouds
-# or, from another project: npm i github:QA-army/open-device-router agent-device
+# or, from another project: npm i @qa-army/opendevicerouter agent-device
 
 odr doctor                                   # what is installed, connected and missing
 odr connect local --done                     # your own machine is a provider
@@ -161,12 +161,12 @@ odr onboard env-template --github      # copy-paste `gh secret set` checklist fo
 odr onboard summary --json             # acquired minutes on your ledger vs total registry capacity
 ```
 
-`import { onboardingCatalog, freeMinuteSummary, catalogCapacitySummary } from "opendevicerouter/onboard"` exposes the same typed catalog (`approval_mode`, `approval_url`, `sso`, `login_command`, `required_env`, `one_click_command`, `env_template`, `gh_secret_commands`). The agent runbook is [docs/onboarding.md](docs/onboarding.md). Providers marked `stub` are recorded on the ledger and will not be started by `odr run` until a driver is built. Firebase Test Lab is left out because Google is shutting it down ([migration FAQ](https://firebase.google.com/docs/test-lab/migrate-faq)).
+`import { onboardingCatalog, freeMinuteSummary, catalogCapacitySummary } from "@qa-army/opendevicerouter/onboard"` exposes the same typed catalog (`approval_mode`, `approval_url`, `sso`, `login_command`, `required_env`, `one_click_command`, `env_template`, `gh_secret_commands`). The agent runbook is [docs/onboarding.md](docs/onboarding.md). Providers marked `stub` are recorded on the ledger and will not be started by `odr run` until a driver is built. Firebase Test Lab is left out because Google is shutting it down ([migration FAQ](https://firebase.google.com/docs/test-lab/migrate-faq)).
 
 ## SDK
 
 ```ts
-import { allocate } from "opendevicerouter";
+import { allocate } from "@qa-army/opendevicerouter";
 
 const session = await allocate(
   { platform: "android", model: "pixel", os: ">=14", build_format: "apk", needs: ["tap", "type", "swipe"], minutes: 10 },
@@ -188,7 +188,7 @@ try {
 From a process started by `odr run`:
 
 ```ts
-import { attach } from "opendevicerouter";
+import { attach } from "@qa-army/opendevicerouter";
 const session = await attach();   // reads ODR_SESSION_FILE; talks to odr over loopback with a bearer token
 ```
 
@@ -197,8 +197,8 @@ For an in-process native test engine that supports agent-device attachment, allo
 ## Midscene
 
 ```ts
-import { allocate } from "opendevicerouter";
-import { midsceneInterface } from "opendevicerouter/midscene";
+import { allocate } from "@qa-army/opendevicerouter";
+import { midsceneInterface } from "@qa-army/opendevicerouter/midscene";
 
 const session = await allocate({ platform: "ios", minutes: 10 }, { launch: "com.apple.Preferences" });
 const device = midsceneInterface(session);   // screenshotBase64, size, Tap, Input, KeyboardPress, Swipe

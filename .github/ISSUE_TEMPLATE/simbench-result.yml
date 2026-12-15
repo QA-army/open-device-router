@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Run `npx opendevicerouter bench` (or `odr bench`), then paste the whole JSON file it wrote. `odr bench submit <file>` does this for you if `gh` is installed.
+        Run `npx @qa-army/opendevicerouter bench` (or `odr bench`), then paste the whole JSON file it wrote. `odr bench submit <file>` does this for you if `gh` is installed.
         The file records chip, RAM, macOS, Xcode and power source. It never records hostname, username, serial number or device UDID; check before you paste.
         Self-reported results are checked for schema and internal consistency, not reproduced. They are listed apart from CI-verified results.
   - type: textarea
