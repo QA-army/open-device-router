@@ -12,7 +12,7 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        git add -- bench/results bench/RESULTS.md bench/leaderboard.json README.md
+        git add -- bench/results bench/RESULTS.md bench/leaderboard.json bench/badges README.md
         if git diff --cached --quiet; then
           echo "No benchmark results changed." >> "$GITHUB_STEP_SUMMARY"
           exit 0

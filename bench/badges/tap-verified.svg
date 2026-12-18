@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="138" height="20" role="img" aria-label="Tap Verified: 25 / 28">
+  <title>Tap Verified: 25 / 28</title>
+  <rect x="0" y="0" width="82" height="20" rx="0" fill="#0c0c0f"/>
+  <rect x="82" y="0" width="56" height="20" rx="0" fill="#15803d"/>
+  <rect x="0.5" y="0.5" width="137" height="19" rx="0" fill="none" stroke="#25252b"/>
+  <g fill="#f2efe9" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110">
+    <text x="410" y="140" transform="scale(.1)" fill="#f2efe9">Tap Verified</text>
+    <text x="1100" y="140" transform="scale(.1)" fill="#ffffff" font-weight="700">25 / 28</text>
+  </g>
+</svg>

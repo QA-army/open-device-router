@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="20" role="img" aria-label="iOS Cold Boot: 89.3 s">
+  <title>iOS Cold Boot: 89.3 s</title>
+  <rect x="0" y="0" width="90" height="20" rx="0" fill="#0c0c0f"/>
+  <rect x="90" y="0" width="50" height="20" rx="0" fill="#1e40af"/>
+  <rect x="0.5" y="0.5" width="139" height="19" rx="0" fill="none" stroke="#25252b"/>
+  <g fill="#f2efe9" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110">
+    <text x="450" y="140" transform="scale(.1)" fill="#f2efe9">iOS Cold Boot</text>
+    <text x="1150" y="140" transform="scale(.1)" fill="#ffffff" font-weight="700">89.3 s</text>
+  </g>
+</svg>

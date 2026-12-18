@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="175" height="20" role="img" aria-label="Screenshot Misses: 0 / 303">
+  <title>Screenshot Misses: 0 / 303</title>
+  <rect x="0" y="0" width="119" height="20" rx="0" fill="#0c0c0f"/>
+  <rect x="119" y="0" width="56" height="20" rx="0" fill="#15803d"/>
+  <rect x="0.5" y="0.5" width="174" height="19" rx="0" fill="none" stroke="#25252b"/>
+  <g fill="#f2efe9" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110">
+    <text x="595" y="140" transform="scale(.1)" fill="#f2efe9">Screenshot Misses</text>
+    <text x="1470" y="140" transform="scale(.1)" fill="#ffffff" font-weight="700">0 / 303</text>
+  </g>
+</svg>

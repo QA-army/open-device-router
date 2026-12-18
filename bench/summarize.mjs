@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Builds bench/RESULTS.md from bench/results/**.json. `--check` fails if the page does not match the data,
 // so numbers in RESULTS.md can only come from result files.
-import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Ajv } from "ajv";
@@ -9,8 +9,10 @@ import { parse as parseYaml } from "yaml";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const resultsDir = join(here, "results");
+const badgesDir = join(here, "badges");
 const outFile = join(here, "RESULTS.md");
 const leaderboardFile = join(here, "leaderboard.json");
+const badgesIndexFile = join(badgesDir, "badges.json");
 const MIN_FOR_P95 = 20;
 
 function walk(dir) {
@@ -413,7 +415,7 @@ function addRow(provider, row) {
     addRow(provider, {
       benchmark: "cold_boot",
       tier: "ci-verified",
-      platform: target.startsWith("ios") ? "ios" : "android",
+      platform: target.startsWith("ios") ? "ios" : target.startsWith("android") ? "android" : "web",
       where: runner,
       target: device,
       runs: runs.length,
@@ -534,9 +536,164 @@ block.push(
   "Small samples; read the limits in [bench/METHODOLOGY.md](bench/METHODOLOGY.md). Cloud providers stay out of published benchmark tables until their terms allow publication (see `bench/leaderboard.json` policy gates). Run `npx @qa-army/opendevicerouter bench` to measure your own Mac or Linux host.",
   "<!-- MEASURED:END -->",
 );
+// Sharp square-corner (`border-radius: 0`) SVG badges derived directly from committed bench/results/ and leaderboard rows.
+function escXml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function textPx(text) {
+  let w = 0;
+  for (const ch of String(text)) {
+    if ("ilI.,:;!| ".includes(ch)) w += 4;
+    else if ("fjrt()[]{}/-".includes(ch)) w += 4.8;
+    else if ("mwMW@%".includes(ch)) w += 9.2;
+    else if (/[A-Z0-9]/.test(ch)) w += 7.2;
+    else w += 6.4;
+  }
+  return Math.ceil(w);
+}
+function renderBadgeSvg(label, value, color) {
+  const lw = textPx(label) + 14;
+  const vw = textPx(value) + 14;
+  const w = lw + vw;
+  const lx = Math.round(lw * 5);
+  const vx = Math.round((lw + vw / 2) * 10);
+  const aria = escXml(`${label}: ${value}`);
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="20" role="img" aria-label="${aria}">`,
+    `  <title>${aria}</title>`,
+    `  <rect x="0" y="0" width="${lw}" height="20" rx="0" fill="#0c0c0f"/>`,
+    `  <rect x="${lw}" y="0" width="${vw}" height="20" rx="0" fill="${color}"/>`,
+    `  <rect x="0.5" y="0.5" width="${w - 1}" height="19" rx="0" fill="none" stroke="#25252b"/>`,
+    `  <g fill="#f2efe9" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110">`,
+    `    <text x="${lx}" y="140" transform="scale(.1)" fill="#f2efe9">${escXml(label)}</text>`,
+    `    <text x="${vx}" y="140" transform="scale(.1)" fill="#ffffff" font-weight="700">${escXml(value)}</text>`,
+    `  </g>`,
+    `</svg>`,
+    "",
+  ].join("\n");
+}
+const fmtDuration = (ms) => (ms === undefined || ms === null ? "n/a" : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
+
+const badges = [];
+const ciSessions = sessions.filter((r) => r.provider === "github-actions");
+const ciSessionSamples = ciSessions.flatMap((r) => r.samples);
+const ciGoodSessions = ciSessionSamples.filter((x) => x.outcome === "ok" && x.closure === "verified");
+const ciColdResults = results.filter((r) => r.provider === "github-actions");
+
+const addSessionTimingBadge = (id, label, platform) => {
+  const platRuns = ciSessions.filter((r) => r.platform === platform);
+  const all = platRuns.flatMap((r) => r.samples);
+  const good = all.filter((x) => x.outcome === "ok" && x.closure === "verified");
+  const med = median(good.map((x) => x.timings_ms.run_to_first_frame).filter((v) => v !== undefined));
+  if (med === undefined) return;
+  badges.push({
+    id,
+    label,
+    value: fmtDuration(med),
+    color: "#1e40af",
+    file: `${id}.svg`,
+    href: "bench/RESULTS.md#sessions-run-to-first-frame",
+    runs: platRuns.length,
+    samples: good.length,
+    last_run: platRuns.map((r) => r.started_at).sort().at(-1),
+  });
+};
+const addColdBootBadge = (id, label, target, metricField = "boot_ms") => {
+  const targetRuns = ciColdResults.filter((r) => r.target === target);
+  const all = targetRuns.flatMap((r) => r.samples);
+  const ok = all.filter((s) => s.ok && typeof s[metricField] === "number");
+  const med = median(ok.map((s) => s[metricField]));
+  if (med === undefined) return;
+  badges.push({
+    id,
+    label,
+    value: fmtDuration(med),
+    color: "#1e40af",
+    file: `${id}.svg`,
+    href: "bench/RESULTS.md#cold-boot-device-only",
+    runs: targetRuns.length,
+    samples: ok.length,
+    last_run: targetRuns.map((r) => r.started_at).sort().at(-1),
+  });
+};
+
+addSessionTimingBadge("android-first-frame", "Android First Frame", "android");
+addSessionTimingBadge("ios-first-frame", "iOS First Frame", "ios");
+addColdBootBadge("android-cold-boot", "Android Cold Boot", "android-emulator", "boot_ms");
+addColdBootBadge("ios-cold-boot", "iOS Cold Boot", "ios-simulator", "boot_ms");
+addColdBootBadge("chromium-first-frame", "Chromium First Frame", "desktop-browser", "first_frame_ms");
+
+if (ciSessionSamples.length > 0) {
+  const misses = ciSessionSamples.reduce((n, x) => n + x.hold.screenshots_failed, 0);
+  const shots = ciSessionSamples.reduce((n, x) => n + x.hold.screenshots_ok + x.hold.screenshots_failed, 0);
+  const tapped = ciGoodSessions.filter((x) => (x.tap_frame_change ?? 0) > 0.01).length;
+  const dropped = ciSessionSamples.filter((x) => x.health?.dropped).length;
+  const lastSessionRun = ciSessions.map((r) => r.started_at).sort().at(-1);
+  if (shots > 0) {
+    badges.push({
+      id: "screenshot-misses",
+      label: "Screenshot Misses",
+      value: `${misses} / ${shots}`,
+      color: misses === 0 ? "#15803d" : "#b45309",
+      file: "screenshot-misses.svg",
+      href: "bench/RESULTS.md#sessions-run-to-first-frame",
+      runs: ciSessions.length,
+      samples: shots,
+      last_run: lastSessionRun,
+    });
+  }
+  if (ciGoodSessions.length > 0) {
+    badges.push({
+      id: "tap-verified",
+      label: "Tap Verified",
+      value: `${tapped} / ${ciGoodSessions.length}`,
+      color: "#15803d",
+      file: "tap-verified.svg",
+      href: "bench/RESULTS.md#sessions-run-to-first-frame",
+      runs: ciSessions.length,
+      samples: ciGoodSessions.length,
+      last_run: lastSessionRun,
+    });
+  }
+  badges.push({
+    id: "dropped-sessions",
+    label: "Dropped Sessions",
+    value: `${dropped} / ${ciSessionSamples.length}`,
+    color: dropped === 0 ? "#15803d" : "#b45309",
+    file: "dropped-sessions.svg",
+    href: "bench/RESULTS.md#sessions-run-to-first-frame",
+    runs: ciSessions.length,
+    samples: ciSessionSamples.length,
+    last_run: lastSessionRun,
+  });
+}
+
+const badgeFiles = new Map();
+for (const b of badges) {
+  badgeFiles.set(b.file, renderBadgeSvg(b.label, b.value, b.color));
+}
+const badgesIndexJson = `${JSON.stringify({
+  schema: "odr.badges/v1",
+  generated_by: "bench/summarize.mjs from bench/results/ and bench/leaderboard.json",
+  data_through: leaderboard.data_through,
+  badges: badges.map(({ id, label, value, file, href, runs, samples, last_run }) => ({
+    id, label, value, file: `bench/badges/${file}`, href, runs, samples, last_run,
+  })),
+}, null, 2)}\n`;
+
+const badgesBlock = [
+  "<!-- BADGES:START -->",
+  "<!-- Generated by `npm run bench:summarize`. Do not edit. -->",
+  badges.map((b) => `[![${b.label}](bench/badges/${b.file})](${b.href})`).join(" "),
+  "<!-- BADGES:END -->",
+].join("\n");
+
 const readme = existsSync(readmeFile) ? readFileSync(readmeFile, "utf8") : "";
 const re = /<!-- MEASURED:START -->[\s\S]*?<!-- MEASURED:END -->/;
-const newReadme = re.test(readme) ? readme.replace(re, block.join("\n")) : readme;
+const reBadges = /<!-- BADGES:START -->[\s\S]*?<!-- BADGES:END -->/;
+let newReadme = re.test(readme) ? readme.replace(re, block.join("\n")) : readme;
+if (reBadges.test(newReadme)) newReadme = newReadme.replace(reBadges, badgesBlock);
+
 if (process.argv.includes("--check")) {
   if (!existsSync(outFile) || readFileSync(outFile, "utf8") !== md) {
     console.error("bench/RESULTS.md does not match bench/results/. Run `npm run bench:summarize`.");
@@ -546,14 +703,30 @@ if (process.argv.includes("--check")) {
     console.error("bench/leaderboard.json does not match bench/results/. Run `npm run bench:summarize`.");
     process.exit(1);
   }
-  if (newReadme !== readme) {
-    console.error("README.md measured block does not match bench/results/. Run `npm run bench:summarize`.");
+  if (!existsSync(badgesIndexFile) || readFileSync(badgesIndexFile, "utf8") !== badgesIndexJson) {
+    console.error("bench/badges/badges.json does not match bench/results/. Run `npm run bench:summarize`.");
     process.exit(1);
   }
-  console.log(`bench/RESULTS.md matches ${results.length} result file(s)`);
+  for (const [name, svg] of badgeFiles) {
+    const file = join(badgesDir, name);
+    if (!existsSync(file) || readFileSync(file, "utf8") !== svg) {
+      console.error(`bench/badges/${name} does not match bench/results/. Run \`npm run bench:summarize\`.`);
+      process.exit(1);
+    }
+  }
+  if (newReadme !== readme) {
+    console.error("README.md measured or badges block does not match bench/results/. Run `npm run bench:summarize`.");
+    process.exit(1);
+  }
+  console.log(`bench/RESULTS.md matches ${results.length} result file(s) and ${badges.length} badge(s)`);
 } else {
+  mkdirSync(badgesDir, { recursive: true });
   writeFileSync(outFile, md);
   writeFileSync(leaderboardFile, leaderboardJson);
+  writeFileSync(badgesIndexFile, badgesIndexJson);
+  for (const [name, svg] of badgeFiles) {
+    writeFileSync(join(badgesDir, name), svg);
+  }
   if (newReadme !== readme) writeFileSync(readmeFile, newReadme);
-  console.log(`wrote bench/RESULTS.md from ${results.length} result file(s)`);
+  console.log(`wrote bench/RESULTS.md and ${badges.length} badge(s) from ${results.length} result file(s)`);
 }

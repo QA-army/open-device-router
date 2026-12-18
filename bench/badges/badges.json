@@ -1,0 +1,77 @@
+{
+  "schema": "odr.badges/v1",
+  "generated_by": "bench/summarize.mjs from bench/results/ and bench/leaderboard.json",
+  "data_through": "2026-11-30T20:32:34.385Z",
+  "badges": [
+    {
+      "id": "android-first-frame",
+      "label": "Android First Frame",
+      "value": "48.0 s",
+      "file": "bench/badges/android-first-frame.svg",
+      "href": "bench/RESULTS.md#sessions-run-to-first-frame",
+      "runs": 8,
+      "samples": 12,
+      "last_run": "2026-11-30T20:32:34.385Z"
+    },
+    {
+      "id": "ios-first-frame",
+      "label": "iOS First Frame",
+      "value": "162.4 s",
+      "file": "bench/badges/ios-first-frame.svg",
+      "href": "bench/RESULTS.md#sessions-run-to-first-frame",
+      "runs": 7,
+      "samples": 16,
+      "last_run": "2026-11-23T19:35:28.850Z"
+    },
+    {
+      "id": "android-cold-boot",
+      "label": "Android Cold Boot",
+      "value": "33.2 s",
+      "file": "bench/badges/android-cold-boot.svg",
+      "href": "bench/RESULTS.md#cold-boot-device-only",
+      "runs": 4,
+      "samples": 20,
+      "last_run": "2026-11-30T19:26:35.106Z"
+    },
+    {
+      "id": "ios-cold-boot",
+      "label": "iOS Cold Boot",
+      "value": "89.3 s",
+      "file": "bench/badges/ios-cold-boot.svg",
+      "href": "bench/RESULTS.md#cold-boot-device-only",
+      "runs": 4,
+      "samples": 20,
+      "last_run": "2026-11-30T19:26:41.334Z"
+    },
+    {
+      "id": "screenshot-misses",
+      "label": "Screenshot Misses",
+      "value": "0 / 303",
+      "file": "bench/badges/screenshot-misses.svg",
+      "href": "bench/RESULTS.md#sessions-run-to-first-frame",
+      "runs": 15,
+      "samples": 303,
+      "last_run": "2026-11-30T20:32:34.385Z"
+    },
+    {
+      "id": "tap-verified",
+      "label": "Tap Verified",
+      "value": "25 / 28",
+      "file": "bench/badges/tap-verified.svg",
+      "href": "bench/RESULTS.md#sessions-run-to-first-frame",
+      "runs": 15,
+      "samples": 28,
+      "last_run": "2026-11-30T20:32:34.385Z"
+    },
+    {
+      "id": "dropped-sessions",
+      "label": "Dropped Sessions",
+      "value": "0 / 45",
+      "file": "bench/badges/dropped-sessions.svg",
+      "href": "bench/RESULTS.md#sessions-run-to-first-frame",
+      "runs": 15,
+      "samples": 45,
+      "last_run": "2026-11-30T20:32:34.385Z"
+    }
+  ]
+}
