@@ -1,0 +1,109 @@
+name: benchmarks
+
+# Fast free-CI benchmark refresh on ubuntu-24.04:
+# 1. Measures Chromium cold launch to first usable CDP frame via openLocalChromium.
+# 2. Refreshes bench/RESULTS.md, bench/leaderboard.json, bench/badges/*, and README.md
+#    from bench/results/ and validates everything via `npm run check`.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      samples:
+        description: Chromium first-frame samples (1-10)
+        default: "3"
+        required: true
+      publish:
+        description: Include Chromium result in benchmark review patch on main
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmarks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+env:
+  SAMPLES: ${{ github.event.inputs.samples || '3' }}
+
+jobs:
+  chromium-first-frame:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      ODR_BENCH_PROVIDER: github-actions
+      ODR_BENCH_RUNNER_LABEL: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check sample count
+        run: '[[ "$SAMPLES" =~ ^([1-9]|10)$ ]] || { echo "samples must be 1-10"; exit 1; }'
+      - run: npm ci && npm run build
+      - name: Run Chromium first-frame benchmark
+        run: node bench/runners/chromium-first-frame.mjs --samples "$SAMPLES" --out-dir bench/tmp/out
+      - name: Write job summary
+        if: always()
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const dir = "bench/tmp/out/github-actions/desktop-browser";
+            if (!fs.existsSync(dir)) process.exit(0);
+            const files = fs.readdirSync(dir).filter(f => f.endsWith(".json")).sort();
+            const lines = ["### Chromium First Frame (`ubuntu-24.04`)", "", "| Sample | Boot (ms) | First frame (ms) | Teardown (ms) | OK |", "| --- | --- | --- | --- | --- |"];
+            for (const f of files) {
+              const data = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
+              for (const s of data.samples) {
+                lines.push(`| ${s.index + 1} | ${s.boot_ms ?? "-"} | ${s.first_frame_ms ?? "-"} | ${s.teardown_ms ?? "-"} | ${s.ok} |`);
+              }
+            }
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+          '
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: bench-chromium-first-frame
+          path: bench/tmp/out
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: rejected-chromium-first-frame
+          path: bench/tmp/rejected
+          if-no-files-found: ignore
+
+  refresh-benchmarks:
+    needs: [chromium-first-frame]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event.inputs.publish != 'false')
+        continue-on-error: true
+        with:
+          name: bench-chromium-first-frame
+          path: bench/results
+      - name: Refresh benchmark summaries and SVG badges
+        run: npm run bench:summarize -- --drop-rejected
+      - name: Verify all generated docs, badges, and tests
+        run: npm run check
+      - uses: ./.github/actions/benchmark-review
+        if: github.ref == 'refs/heads/main'

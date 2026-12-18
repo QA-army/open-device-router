@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="161" height="20" role="img" aria-label="Dropped Sessions: 0 / 45">
+  <title>Dropped Sessions: 0 / 45</title>
+  <rect x="0" y="0" width="112" height="20" rx="0" fill="#0c0c0f"/>
+  <rect x="112" y="0" width="49" height="20" rx="0" fill="#15803d"/>
+  <rect x="0.5" y="0.5" width="160" height="19" rx="0" fill="none" stroke="#25252b"/>
+  <g fill="#f2efe9" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110">
+    <text x="560" y="140" transform="scale(.1)" fill="#f2efe9">Dropped Sessions</text>
+    <text x="1365" y="140" transform="scale(.1)" fill="#ffffff" font-weight="700">0 / 45</text>
+  </g>
+</svg>
