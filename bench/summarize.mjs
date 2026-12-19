@@ -155,6 +155,7 @@ if (sessions.length > 0) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(r);
   }
+  const zeroRowNotes = [];
   for (const key of [...groups.keys()].sort()) {
     const runs = groups.get(key);
     const [provider, platform, device] = key.split("|");
@@ -169,8 +170,22 @@ if (sessions.length > 0) {
     lines.push(
       `| ${provider} | ${platform} | ${device} | ${runs.length} | ${all.length} | ${good.length} (${pct(good.length, all.length)}) | ${med("run_to_first_frame")} | ${med("allocate")} | ${med("install")} | ${med("launch")} | ${med("first_frame")} | ${med("teardown")} | ${dropped} | ${misses} of ${shots} | ${tapped} of ${good.length} | ${last} |`,
     );
+    if (good.length === 0 && all.length > 0) {
+      const counts = new Map();
+      for (const s of all) {
+        const label = s.error?.code ? `\`${s.error.code}\`${s.error.message ? `: ${s.error.message.replace(/\|/g, "/")}` : ""}` : `outcome \`${s.outcome}\`, closure \`${s.closure}\``;
+        counts.set(label, (counts.get(label) ?? 0) + 1);
+      }
+      const summary = [...counts.entries()].map(([msg, n]) => `${n}/${all.length} ${msg}`).join("; ");
+      const refs = runs.map((r) => `[run](${r.harness.run_url})`).join(", ");
+      zeroRowNotes.push(`- Note (${provider} / ${platform} / ${device}): ${summary} (${refs}).`);
+    }
   }
   lines.push("");
+  if (zeroRowNotes.length > 0) {
+    lines.push(...zeroRowNotes);
+    lines.push("");
+  }
   lines.push("| Started (UTC) | Provider | Platform | Samples | OK + closed | Run to first frame (min / median / max) | Commit | Run | Raw |");
   lines.push("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
   for (const r of [...sessions].sort((a, b) => b.started_at.localeCompare(a.started_at))) {

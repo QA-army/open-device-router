@@ -14,6 +14,8 @@ Full lifecycle through the SDK: reserve, allocate, install the fixture build, la
 | github-actions | android | sdk_gphone64_x86_64, 14 | 7 | 21 | 12 (57.1%) | 48.0 s | 35.5 s | 4.7 s | 6.5 s | 0.9 s | 5.0 s | 0 | 0 of 177 | 12 of 12 | 2026-11-30 |
 | github-actions | ios | iPhone 17, 26.0.1 | 7 | 21 | 16 (76.2%) | 162.4 s | 110.5 s | 21.3 s | 18.4 s | 4.8 s | 9.1 s | 0 | 0 of 126 | 13 of 16 | 2026-11-23 |
 
+- Note (github-actions / android / Android SDK built for x86_64, 14): 3/3 `first_frame_timeout`: no usable screenshot: frame not usable: flat colour 0,0,0 at 1080x2400 ([run](https://github.com/QA-army/open-device-router/actions/runs/45099915095)).
+
 | Started (UTC) | Provider | Platform | Samples | OK + closed | Run to first frame (min / median / max) | Commit | Run | Raw |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2026-11-30 20:32 | github-actions | android | 3 | 3 | 45.3 s / 48.3 s / 49.3 s | `137a59c` | [run](https://github.com/QA-army/open-device-router/actions/runs/46506797680) | [json](results/github-actions/session/android/2026-11-30T20-38-32-842Z.json) |
