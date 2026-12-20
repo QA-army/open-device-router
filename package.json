@@ -6,7 +6,7 @@
     "registry": "https://registry.npmjs.org/",
     "provenance": true
   },
-  "description": "Device session router for coding agents and test runners: allocate a simulator, emulator or cloud device from your own free tiers, drive it from Node or Midscene, release it, and get a receipt.",
+  "description": "Pure CI-verified device and browser benchmarks (SimBench) plus one-approval, zero-secret setup through tough cloud provider APIs for free devices, with exit 3 spend locks, odr sweep teardown, and odr.receipt/v1 receipts.",
   "license": "MIT",
   "type": "module",
   "repository": {

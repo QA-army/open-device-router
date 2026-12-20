@@ -5,9 +5,9 @@
 [![Android First Frame](bench/badges/android-first-frame.svg)](bench/RESULTS.md#sessions-run-to-first-frame) [![iOS First Frame](bench/badges/ios-first-frame.svg)](bench/RESULTS.md#sessions-run-to-first-frame) [![Android Cold Boot](bench/badges/android-cold-boot.svg)](bench/RESULTS.md#cold-boot-device-only) [![iOS Cold Boot](bench/badges/ios-cold-boot.svg)](bench/RESULTS.md#cold-boot-device-only) [![Screenshot Misses](bench/badges/screenshot-misses.svg)](bench/RESULTS.md#sessions-run-to-first-frame) [![Tap Verified](bench/badges/tap-verified.svg)](bench/RESULTS.md#sessions-run-to-first-frame) [![Dropped Sessions](bench/badges/dropped-sessions.svg)](bench/RESULTS.md#sessions-run-to-first-frame)
 <!-- BADGES:END -->
 
-**Route coding-agent device sessions to free capacity you already have: local simulators, GitHub runners, then free cloud tiers. Stops before billing.**
+**Pure, receipt-backed device benchmarks and one-approval, zero-secret setup through tough cloud provider APIs for free devices.**
 
-One call gets your agent or test runner an iOS Simulator or Android device from your own machine, a free GitHub runner, or a device cloud you already have an account with. It installs your build, waits until the screen can be captured, hands you screenshot, tap, type, swipe and key input, then releases the device and proves it closed. Every session ends with a machine-readable receipt.
+Every benchmark number comes from raw JSON committed by public CI runs (boot time is not session readiness). Across 27 device and browser providers, OpenDeviceRouter handles the hard API plumbing — AWS IAM roles, project ARNs, `TrialMinutes` checks, CLI device-code logins, dual API-key env vars, and per-minute credit locks — so you get free simulators, emulators, and browsers in one human approval without storing a single secret. It allocates your build, verifies the first usable frame, exposes screenshot, tap, type, swipe and key input, releases on exit, and proves `$0` closure with a machine-readable receipt.
 
 [Benchmarks](#benchmarks-measured-on-public-ci) · [Free minutes & auth keys](#free-minutes-auth-and-api-keys) · [One-approval onboarding](#connect-every-free-provider-one-human-approval) · [Quick start](#quick-start) · [Get keys](docs/keys.md) · [SDK](#sdk) · [Midscene](#midscene) · [For agents](#for-agents) · [Soul](SOUL.md) · [Roadmap](ROADMAP.md)
 
@@ -96,16 +96,16 @@ Every number above is vendor-documented from the linked first-party sources in `
 
 ## Why
 
-A coding agent in a Linux sandbox cannot boot an iOS Simulator and has no phone to tap. Device clouds can, and several have free allowances, but each has its own signup, key, session limit, concurrency cap and billing behavior. Agents leak sessions when a run crashes, and free tiers quietly turn into overage.
+A coding agent in a Linux sandbox cannot boot an iOS Simulator and has no phone to tap. Meanwhile, published boot-time charts hide blank frames, System UI dialogs, and unverified teardowns, and free cloud device minutes sit behind a maze of IAM roles, project ARNs, CLI device-code logins, dual env-var names, and silent overage billing.
 
-OpenDeviceRouter handles the part around the device:
+OpenDeviceRouter tackles both problems cleanly:
 
-- **Route** on what the run needs: platform, model, OS range, build format, inputs, keys, session length, parallel sessions.
-- **Reserve** capacity under a file lock before launch, so eight parallel workers cannot all spend the same 30 free minutes.
-- **Refuse** in free-only mode when the provider would bill and odr cannot verify the remaining allowance.
-- **Release** on success, failure, Ctrl-C, SIGTERM, uncaught exceptions and process exit; `odr sweep` cleans up after workers that died outright.
-- **Verify closure** from the provider's own session list or the local simulator/emulator state.
-- **Receipt** for every session (`odr.receipt/v1`): route, actual device identity, timings, screenshot health, usage and closure. No credentials and no session handle in it.
+- **Measure real readiness:** Public CI benchmarks record cold boot, run-to-first-frame, screenshot misses while held, tap pixel change, teardown, and verified closure from raw JSON result files. Cloud rows stay gated until vendor terms allow publication.
+- **Tame tough cloud API setups:** `odr onboard` maps 27 providers (AWS Device Farm IAM + ARN + `TrialMinutes`, `revyl`/`lim`/`hx`/`kernel`/`steel` device-code CLIs, dual env-var pairs, and rated credit pools) into one human approval per cloud with `gh secret set` checklists.
+- **Route and reserve safely:** Pick local hardware, free GitHub runners, then free cloud allowances under a file lock so eight parallel workers cannot all spend the same 30 free minutes.
+- **Refuse before billing (`exit 3`):** In default free-only mode, stop whenever a provider would bill and odr cannot verify the remaining allowance.
+- **Release and verify closure:** Tear down on success, failure, Ctrl-C, SIGTERM, uncaught exceptions, and process exit; `odr sweep` cleans up orphans and checks closure from the provider's own session list or local simulator state.
+- **Emit clean receipts (`odr.receipt/v1`):** Record route, actual device identity, timings, screenshot health, usage, and closure with zero credentials and zero session handles inside.
 
 Device control is [agent-device](https://github.com/callstack/agent-device) (MIT) for local, GitHub runners, Limrun and Revyl, and the [Appetize CLI](https://docs.appetize.io/ai-agents/getting-started) for Appetize. AWS Device Farm remote-access sessions are created and stopped through the Device Farm API. For Device Farm, install the optional `webdriverio@^9.31.2` client. ODR attaches WebdriverIO to the managed Appium endpoint on the same remote-access session. Android uses UiAutomator2 and iOS uses XCUITest. The driver checks its prerequisites before uploading an APK or handset IPA.
 
@@ -240,10 +240,10 @@ Cloud results are published only when the provider's terms allow it; until then 
 
 ## Security
 
-- No credentials stored. odr checks that an env var is set and passes it to the driver; it never writes it.
-- The private session handle lives in `~/.opendevicerouter/sessions/<id>.json` (mode 0600) with a random bearer token for the loopback control server. Receipts never contain it.
-- Uploaded builds are private to your provider account and deleted on release where the provider allows it.
-- One account per provider per organization. odr does not create accounts, rotate trials, or bypass signup steps. See [docs/account-policy.md](docs/account-policy.md).
+- **Presence-only credential checks:** odr verifies whether an env var is set in memory and passes it only to the driver. It never reads, prints, logs, or writes credential values to disk.
+- **Isolated loopback session handles:** The private session handle lives in `~/.opendevicerouter/sessions/<id>.json` (mode `0600`) with a random bearer token for the loopback control server. Receipts never contain it.
+- **Zero-trust cleanup on provider APIs:** Uploaded builds stay private to your provider account and are deleted on release where the provider allows it.
+- **One account per provider per organization:** You complete every signup, OAuth approval, and terms click yourself. odr never creates accounts, rotates trials, or bypasses signup steps. See [docs/account-policy.md](docs/account-policy.md).
 
 ## For agents
 
@@ -267,7 +267,7 @@ The most useful contribution is a correction to a provider entry, with a link to
 
 MIT. Built by [Perirun](https://perirun.com) and maintained by [QA.army](https://www.qa.army) ([opendevicerouter.com](https://opendevicerouter.com)) · Community [Discord](https://discord.gg/8RVerm2eF).
 
-OpenDeviceRouter stands alone as a `$0` session router for any coding agent or runner, and serves as the first-class device/browser routing layer inside the `AGPL-3.0-only` self-hosted [QA-army/qa.army](https://github.com/QA-army/qa.army) platform (with `MIT` subpackages per `NOTICE`) alongside [QA-army/cli](https://github.com/QA-army/cli) (`MIT`), [QA-army/mcp](https://github.com/QA-army/mcp) (`MIT`), and [QA-army/skills](https://github.com/QA-army/skills) (`MIT`). OpenDeviceRouter decides where a session runs, keeps it alive, and proves closure (`odr.receipt/v1`); orchestrating durable Test workflows, run memory, PR gates, and human-reviewed draft fix PRs belongs to `qa.army` (self-hosted `AGPL-3.0-only` and Cloud) and [Perirun](https://perirun.com) (air-gapped enterprise perimeters).
+OpenDeviceRouter stands alone as a `$0` benchmark suite and zero-secret cloud device router for any coding agent or runner, and serves as the first-class device/browser routing layer inside the `AGPL-3.0-only` self-hosted [QA-army/qa.army](https://github.com/QA-army/qa.army) platform (with `MIT` subpackages per `NOTICE`) alongside [aiqa.sh](https://aiqa.sh) (verification cloud for small software teams, powered by QA.army), [QA-army/cli](https://github.com/QA-army/cli) (`MIT`), [QA-army/mcp](https://github.com/QA-army/mcp) (`MIT`), and [QA-army/skills](https://github.com/QA-army/skills) (`MIT`). OpenDeviceRouter measures device readiness, guides safe cloud setup, keeps sessions alive, and proves closure (`odr.receipt/v1`); orchestrating durable Test workflows, run memory, PR gates, and human-reviewed draft fix PRs belongs to `qa.army` / `aiqa.sh` and [Perirun](https://perirun.com) (air-gapped enterprise perimeters).
 
 Not affiliated with, sponsored by, or endorsed by any provider or tool named here. Product names are used only to identify the services described.
 

@@ -1,6 +1,6 @@
 # OpenDeviceRouter
 
-> Session router for coding agents and test runners. Allocates an iOS Simulator, Android emulator or cloud device from the user's own machine, a free GitHub runner, or a device cloud the user has an account with (Appetize, Revyl, Limrun, AWS Device Farm). Installs a build, waits for the first usable screenshot, exposes screenshot, tap, type, swipe and key input, releases the device on every exit path, verifies closure, and writes a versioned receipt. Free-only routing by default. MIT. Release 0.1.2: `npm install -g @qa-army/opendevicerouter@0.1.2` or `npx @qa-army/opendevicerouter@0.1.2 providers`.
+> Pure, receipt-backed device and browser benchmarks (`SimBench`) plus one-approval, zero-secret onboarding through tough cloud provider APIs (AWS IAM/ARNs/`TrialMinutes`, CLI device-code logins, dual env vars, rated credit pools) across 27 providers so developers and coding agents claim free iOS Simulators, Android emulators, and cloud browsers safely. Free-only routing with file-locked `exit 3` spend refusals, `odr sweep` orphan teardown, and `odr.receipt/v1` closure receipts. MIT. Release 0.1.2: `npm install -g @qa-army/opendevicerouter@0.1.2` or `npx @qa-army/opendevicerouter@0.1.2 onboard`.
 
 - Repository: https://github.com/QA-army/open-device-router
 - Install: `npm install -g @qa-army/opendevicerouter@0.1.2` (or from source: `git clone https://github.com/QA-army/open-device-router && cd open-device-router && npm install && npm run build && npm link && npm i agent-device`)
