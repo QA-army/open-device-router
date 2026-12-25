@@ -86,3 +86,5 @@ The receipt records the device, timings, and whether closure was verified. On pu
 - It does not give an agent a live, interactive simulator over the network. Sessions run where the device is, and the agent reads screenshots and receipts.
 - It does not bypass a provider's limits, and it does not pool accounts.
 - No cloud provider's session has been published from public CI yet. See [ROADMAP.md](../ROADMAP.md), promotion gate 2.
+
+For how `odr` compares with `callstack/agent-device`, `microsoft/mobile-use`, and `VKCOM/devicehub`, see [mobile-device-layers.md](mobile-device-layers.md) and the [ecosystem blog post](https://opendevicerouter.com/blog/agent-device-mobile-use-devicehub-and-odr/).

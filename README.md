@@ -9,7 +9,7 @@
 
 Every benchmark number comes from raw JSON committed by public CI runs (boot time is not session readiness). Across 27 device and browser providers, OpenDeviceRouter handles the hard API plumbing — AWS IAM roles, project ARNs, `TrialMinutes` checks, CLI device-code logins, dual API-key env vars, and per-minute credit locks — so you get free simulators, emulators, and browsers in one human approval without storing a single secret. It allocates your build, verifies the first usable frame, exposes screenshot, tap, type, swipe and key input, releases on exit, and proves `$0` closure with a machine-readable receipt.
 
-[Benchmarks](#benchmarks-measured-on-public-ci) · [Free minutes & auth keys](#free-minutes-auth-and-api-keys) · [One-approval onboarding](#connect-every-free-provider-one-human-approval) · [Quick start](#quick-start) · [Get keys](docs/keys.md) · [SDK](#sdk) · [Midscene](#midscene) · [For agents](#for-agents) · [Soul](SOUL.md) · [Roadmap](ROADMAP.md)
+[Benchmarks](#benchmarks-measured-on-public-ci) · [Free minutes & auth keys](#free-minutes-auth-and-api-keys) · [One-approval onboarding](#connect-every-free-provider-one-human-approval) · [Quick start](#quick-start) · [Get keys](docs/keys.md) · [Device layers](docs/mobile-device-layers.md) · [SDK](#sdk) · [Midscene](#midscene) · [For agents](#for-agents) · [Soul](SOUL.md) · [Roadmap](ROADMAP.md)
 
 > **Release (0.1.2).** What is measured and what is only vendor-documented is labelled throughout.
 
@@ -247,7 +247,7 @@ Cloud results are published only when the provider's terms allow it; until then 
 
 ## For agents
 
-- Soul & operating guide: [SOUL.md](SOUL.md) · [AGENTS.md](AGENTS.md) · Connect free providers: [docs/onboarding.md](docs/onboarding.md) · Machine summary: [llms.txt](llms.txt) · Keys: [docs/keys.md](docs/keys.md) or `odr keys --all`
+- Soul & operating guide: [SOUL.md](SOUL.md) · [AGENTS.md](AGENTS.md) · Connect free providers: [docs/onboarding.md](docs/onboarding.md) · Device layers: [docs/mobile-device-layers.md](docs/mobile-device-layers.md) ([blog](https://opendevicerouter.com/blog/agent-device-mobile-use-devicehub-and-odr/)) · Machine summary: [llms.txt](llms.txt) · Keys: [docs/keys.md](docs/keys.md) or `odr keys --all`
 - MCP: `odr mcp` is a read-only stdio server with `plan_route`, `read_ledger` and `list_providers`. Setup and the no-Mac routes: [docs/agents-without-a-mac.md](docs/agents-without-a-mac.md).
 - Machine-readable output: `odr plan --json`, `odr run --json`, `odr providers --json`, `odr status --json`.
 - Receipt schema: [schema/receipt.schema.json](schema/receipt.schema.json).

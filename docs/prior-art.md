@@ -1,11 +1,15 @@
 # Prior art
 
-Read on 2026-11-22. Descriptions are of what each source says about itself. Nothing here has been independently tested by this project.
+Read on 2026-11-22 (mobile device layers added 2026-12-25). Descriptions are of what each source says about itself. Nothing here has been independently tested by this project.
 
-## Device control
+## Device control and device labs
 
-- **[agent-device](https://github.com/callstack/agent-device)** (Callstack, MIT). CLI, MCP server, and Node.js client for driving iOS and Android apps, with device-cloud providers for BrowserStack, AWS Device Farm, TestMu AI, Limrun, and Revyl ([device clouds](https://agent-device.dev/docs/device-clouds)). OpenDeviceRouter uses it as the control layer and does not duplicate it. agent-device chooses nothing for you: you tell it which provider to connect. Choosing is the part this project adds.
+- **[agent-device](https://github.com/callstack/agent-device)** (Callstack, MIT). CLI, MCP server, and Node.js client for driving iOS and Android apps (plus web, TV, wearables, and desktop), with device-cloud providers for BrowserStack, AWS Device Farm, TestMu AI, Limrun, and Revyl ([device clouds](https://agent-device.dev/docs/device-clouds)). OpenDeviceRouter uses it as the control layer and does not duplicate it. agent-device chooses nothing for you: you tell it which provider to connect. Choosing is the part this project adds.
+- **[mobile-use](https://github.com/microsoft/mobile-use)** (Microsoft, MIT, read 2026-12-25). GitHub Copilot plugin for connecting coding agents to physical Android 11+ devices over USB and paired Wireless Debugging (`adb`), with experimental preview support for iOS 17+ devices via `WebDriverAgent`. Complementary to `odr` for interactive desk debugging.
+- **[devicehub](https://github.com/VKCOM/devicehub)** (VK, Apache-2.0, read 2026-12-25). Self-hosted mobile device farm forked from OpenSTF and backed by MongoDB for controlling and managing Android and iOS devices directly from a web browser. Complementary to `odr` for teams operating physical phone racks.
 - **Expo Simulators.** The agent-device docs describe it as a limited-access preview that runs Android emulators and iOS simulators on EAS with its own agent-device daemon ([device clouds](https://agent-device.dev/docs/device-clouds)). Not a registry entry yet.
+
+See [mobile-device-layers.md](mobile-device-layers.md) for the side-by-side layer breakdown and companion blog posts.
 
 ## Public benchmarks of browser session clouds
 
