@@ -18,6 +18,7 @@
 - [AGENTS.md](https://github.com/QA-army/open-device-router/blob/main/AGENTS.md): rules for agents changing the repo
 - [Keys](https://github.com/QA-army/open-device-router/blob/main/docs/keys.md)
 - [Agents without a Mac](https://github.com/QA-army/open-device-router/blob/main/docs/agents-without-a-mac.md): routes to iOS/Android from a Linux sandbox, and MCP setup
+- [Mobile device layers](https://github.com/QA-army/open-device-router/blob/main/docs/mobile-device-layers.md): comparison with callstack/agent-device, microsoft/mobile-use, and VKCOM/devicehub ([blog](https://opendevicerouter.com/blog/agent-device-mobile-use-devicehub-and-odr/))
 - [Free tiers](https://github.com/QA-army/open-device-router/blob/main/docs/free-tiers.md): vendor-documented, with sources and dates
 - [Receipt schema](https://github.com/QA-army/open-device-router/blob/main/schema/receipt.schema.json)
 - [Benchmark results](https://github.com/QA-army/open-device-router/blob/main/bench/RESULTS.md) and [method](https://github.com/QA-army/open-device-router/blob/main/bench/METHODOLOGY.md)
