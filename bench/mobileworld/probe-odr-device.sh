@@ -11,9 +11,20 @@ CONTAINER="${1:-mobile_world_env_0}"
 OUT="${2:-probe-out}"
 AD="npx --yes agent-device@0.22.13"
 mkdir -p "$OUT"
-docker exec -d "$CONTAINER" socat TCP-LISTEN:5038,fork,reuseaddr,bind=0.0.0.0 TCP:127.0.0.1:5037
+{
+  echo "socat: $(docker exec "$CONTAINER" sh -c 'command -v socat' 2>&1)"
+  echo "adb in container: $(docker exec "$CONTAINER" sh -c 'command -v adb; adb version | head -2' 2>&1)"
+  echo "listeners:"; docker exec "$CONTAINER" sh -c 'ss -ltn 2>/dev/null || netstat -ltn 2>/dev/null' 2>&1 | head -30
+} > "$OUT/container-diag.txt" 2>&1
+# Use the container's own adb binary, so the client never restarts the container's server over a version mismatch.
+ADB_IN=$(docker exec "$CONTAINER" sh -c 'command -v adb' 2>/dev/null)
+mkdir -p "$OUT/bin"
+if [ -n "$ADB_IN" ] && docker cp -L "$CONTAINER:$ADB_IN" "$OUT/bin/adb" 2>>"$OUT/container-diag.txt"; then export PATH="$PWD/$OUT/bin:$PATH"; fi
+echo "host adb: $(command -v adb) $(adb version 2>&1 | head -1)" >> "$OUT/container-diag.txt"
+docker exec -d "$CONTAINER" sh -c 'socat TCP-LISTEN:5038,fork,reuseaddr,bind=0.0.0.0 TCP:127.0.0.1:5037 > /tmp/odr-socat.log 2>&1'
 IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$CONTAINER")
-sleep 2
+for i in $(seq 1 10); do (exec 3<>"/dev/tcp/$IP/5038") 2>/dev/null && break; sleep 1; done
+{ echo "relay reachable after ${i}s"; docker exec "$CONTAINER" sh -c 'cat /tmp/odr-socat.log; (ss -ltn 2>/dev/null || netstat -ltn) | grep -E "5037|5038"' ; } >> "$OUT/container-diag.txt" 2>&1
 export ADB_SERVER_SOCKET="tcp:$IP:5038"
 adb devices -l > "$OUT/adb-devices.txt" 2>&1
 SERIAL=$(awk '/^emulator-[0-9]+[[:space:]]+device/{print $1; exit}' "$OUT/adb-devices.txt")
@@ -34,6 +45,6 @@ cat > "$OUT/probe.json" <<JSON
 JSON
 cat "$OUT/probe.json"
 # Echo the raw outputs, since artifacts are not always reachable from where results are read.
-for f in adb-devices.txt adb-model.txt agent-device-devices.json agent-device-devices.err open.json open.err screenshot.json screenshot.err tap.json tap.err close.json close.err; do
+for f in container-diag.txt adb-devices.txt adb-model.txt agent-device-devices.json agent-device-devices.err open.json open.err screenshot.json screenshot.err tap.json tap.err close.json close.err; do
   echo "----- $f"; head -c 2500 "$OUT/$f" 2>/dev/null; echo
 done
