@@ -86,7 +86,7 @@ jobs:
         if: always()
         run: |
           sudo apt-get install -y -qq adb >/dev/null || true
-          bash bench/mobileworld/probe-odr-device.sh localhost:5556 out/probe || true
+          bash bench/mobileworld/probe-odr-device.sh mobile_world_env_0 out/probe || true
 
       - name: Run one task with the zero-LLM agent
         working-directory: mw
