@@ -1,0 +1,118 @@
+name: bench-mobileworld
+
+# MobileWorld harness on a standard GitHub-hosted Linux runner (KVM, free on this public repo).
+# smoke: zero-LLM run. Boots MobileWorld's container, probes the emulator through the device layer
+#        (agent-device, the driver ODR uses), runs one GUI task with an agent that calls no model,
+#        and uploads the logs. It needs no secret and spends nothing. Its score is 0 by design.
+# Nothing here writes to bench/results/ or publishes a number. See bench/mobileworld/README.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: MobileWorld task to run in the smoke job
+        default: AdjustBrightnessMaximumTask
+        required: true
+  push:
+    branches: [bench/mobileworld]
+    paths:
+      - bench/mobileworld/**
+      - .github/workflows/bench-mobileworld.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-mobileworld-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MW_REPO: https://github.com/Tongyi-MAI/MobileWorld.git
+  MW_REF: 037938836d96cde6923da7052f1b529e2e5eb451
+  MW_IMAGE: ghcr.io/tongyi-mai/mobile_world:latest
+  MW_TASK: ${{ github.event.inputs.task || 'AdjustBrightnessMaximumTask' }}
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Allow the runner user to use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -la /dev/kvm
+
+      - name: Free disk and move Docker storage to the larger disk
+        run: |
+          mkdir -p out
+          df -h | tee out/disk-before.txt
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/lib/node_modules/@* || true
+          docker system prune -af >/dev/null || true
+          sudo systemctl stop docker
+          sudo mkdir -p /mnt/docker
+          echo '{"data-root":"/mnt/docker"}' | sudo tee /etc/docker/daemon.json
+          sudo systemctl start docker
+          docker info --format 'data-root={{.DockerRootDir}}'
+          df -h | tee out/disk-after.txt
+          nproc | tee out/nproc.txt; free -g | tee out/mem.txt
+
+      - name: Install uv and MobileWorld at a pinned commit
+        run: |
+          python3 -m pip install --user uv
+          git clone "$MW_REPO" mw && git -C mw checkout "$MW_REF"
+          cd mw && cp .env.example .env && ~/.local/bin/uv sync
+
+      - name: Pull the MobileWorld image
+        run: |
+          start=$(date +%s)
+          docker pull "$MW_IMAGE"
+          echo "pull_s=$(( $(date +%s) - start ))" | tee out/pull.txt
+          docker image inspect "$MW_IMAGE" --format '{{index .RepoDigests 0}} {{.Size}}' | tee out/image.txt
+          df -h /mnt | tee -a out/disk-after.txt
+
+      - name: Launch one MobileWorld environment
+        working-directory: mw
+        run: |
+          start=$(date +%s)
+          ~/.local/bin/uv run mw env run --count 1 --launch-interval 0 --image "$MW_IMAGE" --env-file .env 2>&1 | tee ../out/env-run.txt
+          echo "env_ready_s=$(( $(date +%s) - start ))" | tee ../out/env-ready.txt
+          ~/.local/bin/uv run mw env list 2>&1 | tee ../out/env-list.txt
+
+      - name: Probe the emulator through the device layer
+        if: always()
+        run: |
+          sudo apt-get install -y -qq adb >/dev/null || true
+          bash bench/mobileworld/probe-odr-device.sh localhost:5556 out/probe || true
+
+      - name: Run one task with the zero-LLM agent
+        working-directory: mw
+        run: |
+          start=$(date +%s)
+          ~/.local/bin/uv run mw eval \
+            --agent_type ../bench/mobileworld/smoke_agent.py \
+            --task "$MW_TASK" \
+            --max_round 3 \
+            --model_name none \
+            --llm_base_url http://127.0.0.1:9 \
+            --step_wait_time 1 \
+            --log_file_root ../out/traj_logs/smoke 2>&1 | tail -200 | tee ../out/eval.txt
+          echo "eval_s=$(( $(date +%s) - start ))" | tee ../out/eval-time.txt
+          ~/.local/bin/uv run mw logs results --log_dir ../out/traj_logs/smoke 2>&1 | tee ../out/results.txt || true
+
+      - name: Collect container logs
+        if: always()
+        run: |
+          for c in $(docker ps -aq); do docker logs --tail 400 "$c" > "out/container-$c.log" 2>&1 || true; done
+          docker ps -a > out/docker-ps.txt 2>&1 || true
+          df -h > out/disk-end.txt
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mobileworld-smoke
+          path: out
+          if-no-files-found: warn
