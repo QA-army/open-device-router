@@ -4,14 +4,26 @@ name: bench-mobileworld
 # smoke: zero-LLM run. Boots MobileWorld's container, probes the emulator through the device layer
 #        (agent-device, the driver ODR uses), runs one GUI task with an agent that calls no model,
 #        and uploads the logs. It needs no secret and spends nothing. Its score is 0 by design.
+# sample: manual dispatch only. 10 GUI-only tasks spread across the apps, MobileWorld's own general_e2e
+#        agent on Gemini through its OpenAI-compatible endpoint, 50-step cap. Reads the GEMINI_API_KEY
+#        secret and spends model tokens, so it never runs on push.
 # Nothing here writes to bench/results/ or publishes a number. See bench/mobileworld/README.md.
 
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: "smoke (no model, no secret) or sample (10 GUI tasks, reads GEMINI_API_KEY, spends model tokens)"
+        type: choice
+        options: [smoke, sample]
+        default: smoke
       task:
         description: MobileWorld task to run in the smoke job
         default: AdjustBrightnessMaximumTask
+        required: true
+      model:
+        description: Model for the sample job (Gemini API model id)
+        default: gemini-3.6-flash
         required: true
   push:
     branches: [bench/mobileworld]
@@ -34,6 +46,7 @@ env:
 
 jobs:
   smoke:
+    if: github.event_name == 'push' || github.event.inputs.mode == 'smoke'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -114,5 +127,70 @@ jobs:
         if: always()
         with:
           name: mobileworld-smoke
+          path: out
+          if-no-files-found: warn
+
+  sample:
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'sample'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      MW_SAMPLE: AcceptMeetingTask,CheckConferenceAndSendSmsTask1,CheckPuchasedItem,ItemCheckoutTask,MastodonExportFollowsTask,MastodonMultiInviteTask,MastodonSavePhotosTask,MattermostProjectStatusReportTask,ReadQwen3PaperTask3,SendInterviewInvitationTask
+      MW_MODEL: ${{ github.event.inputs.model }}
+      GEMINI_BASE_URL: https://generativelanguage.googleapis.com/v1beta/openai/
+    steps:
+      - uses: actions/checkout@v7
+      - name: Require the model key
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: '[ -n "$GEMINI_API_KEY" ] || { echo "GEMINI_API_KEY secret is not set"; exit 1; }'
+      - name: Allow the runner user to use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Free disk and move Docker storage to the larger disk
+        run: |
+          mkdir -p out
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          sudo systemctl stop docker
+          sudo mkdir -p /mnt/docker
+          echo '{"data-root":"/mnt/docker"}' | sudo tee /etc/docker/daemon.json
+          sudo systemctl start docker
+      - name: Install uv and MobileWorld at a pinned commit
+        run: |
+          python3 -m pip install --user uv
+          git clone "$MW_REPO" mw && git -C mw checkout "$MW_REF"
+          cd mw && cp .env.example .env && ~/.local/bin/uv sync
+      - name: Pull and launch one MobileWorld environment
+        working-directory: mw
+        run: |
+          docker pull -q "$MW_IMAGE"
+          docker image inspect "$MW_IMAGE" --format '{{index .RepoDigests 0}}' | tee ../out/image.txt
+          ~/.local/bin/uv run mw env run --count 1 --launch-interval 0 --image "$MW_IMAGE" --env-file .env 2>&1 | tail -5
+      - name: Run the 10-task sample
+        working-directory: mw
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          start=$(date +%s)
+          ~/.local/bin/uv run mw eval \
+            --agent_type general_e2e \
+            --task "$MW_SAMPLE" \
+            --max_round 50 \
+            --model_name "$MW_MODEL" \
+            --llm_base_url "$GEMINI_BASE_URL" \
+            --api_key "$GEMINI_API_KEY" \
+            --step_wait_time 3 \
+            --log_file_root ../out/traj_logs/sample 2>&1 | grep -E "completed on|task_score|Total|usage" | tail -80
+          echo "sample_s=$(( $(date +%s) - start ))"
+          ~/.local/bin/uv run mw logs results ../out/traj_logs/sample 2>&1 | tail -40
+      - name: Print steps and token usage per task
+        if: always()
+        run: python3 -I bench/mobileworld/summarize_run.py out/traj_logs/sample
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mobileworld-sample
           path: out
           if-no-files-found: warn

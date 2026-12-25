@@ -16,7 +16,22 @@ QA result.
 | --- | --- |
 | `smoke_agent.py` | MobileWorld agent that calls no model and finishes at once. Proves boot, task init and scoring. |
 | `probe-odr-device.sh` | Checks that agent-device (ODR's local driver) can list, screenshot and tap MobileWorld's emulator over its ADB relay on port 5556. |
-| `../../.github/workflows/bench-mobileworld.yml` | The smoke job. No secrets, no spend. |
+| `summarize_run.py` | Prints steps, score and token usage per task from a MobileWorld `traj_logs` directory. |
+| `../../.github/workflows/bench-mobileworld.yml` | `smoke` job: no secrets, no spend. `sample` job: manual dispatch only, 10 GUI-only tasks on Gemini, reads the `GEMINI_API_KEY` secret and spends model tokens. |
+
+The `sample` job uses MobileWorld's own `general_e2e` agent. It calibrates time and token cost on this
+runner; it is not yet QA.army's agent through ODR.
+
+## What the smoke runs showed (Dec 25, 2026)
+
+- Image `ghcr.io/tongyi-mai/mobile_world` (digest `sha256:b680380e...`) is 20.9 GB on disk and fits once
+  Docker storage moves to `/mnt`. Pull took 2.5 to 4.3 minutes.
+- The container was ready 2.3 to 3.2 minutes after launch.
+- One task went through setup, scoring and teardown in about 25 seconds with no agent steps.
+- MobileWorld's image has no `socat`, so its ADB relay on port 5556 never listens. A host `adb` wrapper that
+  runs the container's own adb through `docker exec`, with `ANDROID_HOME` pointed at it, lets agent-device
+  list the emulator, open Settings, take a screenshot (2.2 s) and tap (1.7 s). agent-device's snapshot helper
+  install still fails through the wrapper, because the APK path is on the host.
 
 ## Known gap
 
