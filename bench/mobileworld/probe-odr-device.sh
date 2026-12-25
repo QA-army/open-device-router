@@ -17,7 +17,11 @@ cat > "$OUT/bin/adb" <<WRAP
 exec docker exec -i "$CONTAINER" "${ADB_IN:-adb}" "\$@"
 WRAP
 chmod +x "$OUT/bin/adb"
-export PATH="$PWD/$OUT/bin:$PATH"
+# agent-device prepends $ANDROID_HOME/platform-tools to PATH, and the runner's ANDROID_HOME holds a
+# real adb that sees no device. Point it at a minimal SDK folder whose adb is the wrapper.
+mkdir -p "$OUT/sdk/platform-tools" && cp "$OUT/bin/adb" "$OUT/sdk/platform-tools/adb"
+export ANDROID_HOME="$PWD/$OUT/sdk" ANDROID_SDK_ROOT="$PWD/$OUT/sdk"
+export PATH="$PWD/$OUT/sdk/platform-tools:$PWD/$OUT/bin:$PATH"
 echo "adb wrapper -> $CONTAINER:${ADB_IN:-adb}; $(adb version 2>&1 | head -1)" > "$OUT/container-diag.txt"
 adb devices -l > "$OUT/adb-devices.txt" 2>&1
 SERIAL=$(awk '/^emulator-[0-9]+[[:space:]]+device/{print $1; exit}' "$OUT/adb-devices.txt")
