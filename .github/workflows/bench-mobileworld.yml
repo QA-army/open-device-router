@@ -101,7 +101,7 @@ jobs:
             --step_wait_time 1 \
             --log_file_root ../out/traj_logs/smoke 2>&1 | tail -200 | tee ../out/eval.txt
           echo "eval_s=$(( $(date +%s) - start ))" | tee ../out/eval-time.txt
-          ~/.local/bin/uv run mw logs results --log_dir ../out/traj_logs/smoke 2>&1 | tee ../out/results.txt || true
+          ~/.local/bin/uv run mw logs results ../out/traj_logs/smoke 2>&1 | tee ../out/results.txt || true
 
       - name: Collect container logs
         if: always()
