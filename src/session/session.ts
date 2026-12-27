@@ -629,6 +629,8 @@ export function sweepReservation(reservation: string, opts: SweepOptions = {}): 
   return sweepCandidates(opts, reservation);
 }
 
+const SWEEP_CONCURRENCY = 8;
+
 async function sweepCandidates(opts: SweepOptions, reservation?: string): Promise<SweepResult[]> {
   const env = opts.env ?? process.env;
   const home = opts.home ?? odrHome(env);
@@ -650,31 +652,56 @@ async function sweepCandidates(opts: SweepOptions, reservation?: string): Promis
       }
     }
   });
-  const results: SweepResult[] = [];
-  for (const r of stale) {
-    const p = providers.find((x) => x.id === r.provider);
-    let closure: ClosureResult | undefined;
-    let action: SweepResult["action"];
-    if (!r.locator) {
-      action = "never_allocated";
-    } else if (!p?.control) {
-      closure = { status: "unverified", method: "none", detail: "provider has no control path" };
-      action = "closure_unverified";
-    } else {
-      try {
-        closure = await (await driverModule(p.control.driver, opts.drivers)).sweep(r.locator, env);
-      } catch (error) {
-        closure = { status: "failed", method: "none", detail: (error as Error).message };
+  if (stale.length === 0) return [];
+
+  const providersById = new Map(providers.map((p) => [p.id, p]));
+  type SweepOutcome = { r: Reservation; action: SweepResult["action"]; closure?: ClosureResult };
+  const outcomes = new Array<SweepOutcome>(stale.length);
+  let cursor = 0;
+  const workerCount = Math.min(SWEEP_CONCURRENCY, stale.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < stale.length) {
+        const idx = cursor++;
+        const r = stale[idx]!;
+        const p = providersById.get(r.provider);
+        let closure: ClosureResult | undefined;
+        let action: SweepResult["action"];
+        if (!r.locator) {
+          action = "never_allocated";
+        } else if (!p?.control) {
+          closure = { status: "unverified", method: "none", detail: "provider has no control path" };
+          action = "closure_unverified";
+        } else {
+          try {
+            closure = await (await driverModule(p.control.driver, opts.drivers)).sweep(r.locator, env);
+          } catch (error) {
+            closure = { status: "failed", method: "none", detail: error instanceof Error ? error.message : String(error) };
+          }
+          action = closure.status === "verified" ? "closed" : "closure_unverified";
+        }
+        outcomes[idx] = { r, action, closure };
       }
-      action = closure.status === "verified" ? "closed" : "closure_unverified";
+    }),
+  );
+
+  withLock(home, (state) => {
+    const reservationsById = new Map<string, Reservation>();
+    for (const y of state.reservations) {
+      if (!reservationsById.has(y.id)) reservationsById.set(y.id, y);
     }
-    withLock(home, (state) => {
-      const x = state.reservations.find((y) => y.id === r.id);
-      if (!x) return;
+    const usedReservations = new Set<string>();
+    for (const u of state.usage) {
+      if (u.reservation) usedReservations.add(u.reservation);
+    }
+    for (const { r, action, closure } of outcomes) {
+      const x = reservationsById.get(r.id);
+      if (!x) continue;
       x.status = action === "closure_unverified" ? "closure_unverified" : "closed";
       x.closed_at = new Date().toISOString();
       x.closure = action === "never_allocated" ? "never_allocated" : `${closure!.status}:${closure!.method}`;
-      if (action !== "never_allocated" && !state.usage.some((u) => u.reservation === r.id)) {
+      if (action !== "never_allocated" && !usedReservations.has(r.id)) {
+        usedReservations.add(r.id);
         // The worker died before measuring; charge the full reservation.
         state.usage.push({
           provider: r.provider,
@@ -689,8 +716,8 @@ async function sweepCandidates(opts: SweepOptions, reservation?: string): Promis
           note: "sweep: worker lost, charged full reservation",
         });
       }
-    });
-    results.push({ id: r.id, provider: r.provider, action, ...(closure ? { closure } : {}) });
-  }
-  return results;
+    }
+  });
+
+  return outcomes.map(({ r, action, closure }) => ({ id: r.id, provider: r.provider, action, ...(closure ? { closure } : {}) }));
 }

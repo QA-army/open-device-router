@@ -228,6 +228,8 @@ async function eachPage<T>(load: (token?: string) => Promise<{ items: T[]; nextT
   throw unconfirmed("cannot confirm free minutes: Device Farm was still returning pages");
 }
 
+const RECONCILE_CONCURRENCY = 6;
+
 /**
  * Sum of metered device minutes on the account: every project's remote-access sessions and
  * automated runs. An open session, a missing meter, or a truncated page list throws, so the
@@ -239,18 +241,54 @@ export async function meteredDeviceMinutes(api: DeviceFarmApi): Promise<number> 
     const page = await api.listProjects(token);
     return { items: page.projects, nextToken: page.nextToken };
   });
-  let total = 0;
+  if (projects.length === 0) return 0;
+
+  const tasks: Array<() => Promise<number>> = [];
   for (const project of projects) {
-    const sessions = await eachPage(async (token) => {
-      const page = await api.listRemoteAccessSessions(project.arn, token);
-      return { items: page.remoteAccessSessions, nextToken: page.nextToken };
+    tasks.push(async () => {
+      const sessions = await eachPage(async (token) => {
+        const page = await api.listRemoteAccessSessions(project.arn, token);
+        return { items: page.remoteAccessSessions, nextToken: page.nextToken };
+      });
+      let sum = 0;
+      for (const session of sessions) sum += meteredOf(session, "remote access session");
+      return sum;
     });
-    for (const session of sessions) total += meteredOf(session, "remote access session");
-    const runs = await eachPage(async (token) => {
-      const page = await api.listRuns(project.arn, token);
-      return { items: page.runs, nextToken: page.nextToken };
+    tasks.push(async () => {
+      const runs = await eachPage(async (token) => {
+        const page = await api.listRuns(project.arn, token);
+        return { items: page.runs, nextToken: page.nextToken };
+      });
+      let sum = 0;
+      for (const run of runs) sum += meteredOf(run, "test run");
+      return sum;
     });
-    for (const run of runs) total += meteredOf(run, "test run");
+  }
+
+  type TaskOutcome = { ok: true; sum: number } | { ok: false; error: unknown };
+  const outcomes = new Array<TaskOutcome | undefined>(tasks.length);
+  let cursor = 0;
+  let failed = false;
+  const workerCount = Math.min(RECONCILE_CONCURRENCY, tasks.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (!failed && cursor < tasks.length) {
+        const idx = cursor++;
+        try {
+          outcomes[idx] = { ok: true, sum: await tasks[idx]!() };
+        } catch (error) {
+          failed = true;
+          outcomes[idx] = { ok: false, error };
+        }
+      }
+    }),
+  );
+
+  let total = 0;
+  for (const outcome of outcomes) {
+    if (!outcome) continue;
+    if (!outcome.ok) throw outcome.error;
+    total += outcome.sum;
   }
   return Math.round(total * 100) / 100;
 }
