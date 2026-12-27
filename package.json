@@ -25,7 +25,7 @@
     "validate": "tsx src/cli/index.ts validate",
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json",
-    "test": "node --import tsx --test test/*.test.ts",
+    "test": "node --import tsx --test test/*.test.ts test/properties/*.test.ts",
     "qualify:cloud-browser": "tsx scripts/qualify-cloud-browser.ts",
     "bench:summarize": "node bench/summarize.mjs",
     "bench:check": "node bench/summarize.mjs --check",
@@ -42,9 +42,9 @@
     "yaml": "^2.6.0"
   },
   "peerDependencies": {
+    "@midscene/core": ">=1.14.0",
     "agent-device": ">=0.21.0",
-    "webdriverio": "^9.31.2",
-    "@midscene/core": ">=1.14.0"
+    "webdriverio": "^9.31.2"
   },
   "peerDependenciesMeta": {
     "agent-device": {
@@ -59,6 +59,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.9.0",
+    "fast-check": "4.11.0",
     "tsx": "^4.19.2",
     "typescript": "^5.6.3"
   },
