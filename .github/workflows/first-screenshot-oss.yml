@@ -25,16 +25,12 @@ jobs:
     # PR gate on macos-15 (deterministic); manual dispatch keeps measuring macos-26.
     # SyncUps moved to Xcode 26 project format 100 + Swift 6.2 swift-navigation (fails on macos-15 Xcode 16.4),
     # so run SyncUps only on macos-26 manual dispatch while PRs verify CountriesSwiftUI on macos-15.
-    if: matrix.app.name != 'SyncUps' || github.event_name != 'pull_request'
     runs-on: ${{ github.event_name == 'pull_request' && 'macos-15' || 'macos-26' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        app:
-          - { name: SyncUps, repo: pointfreeco/swift-composable-architecture, project: Examples/Examples.xcodeproj, scheme: SyncUps, prepare: "", skip_macros: "true" }
-          - { name: CountriesSwiftUI, repo: nalexn/clean-architecture-swiftui, project: CountriesSwiftUI.xcodeproj, scheme: CountriesSwiftUI, prepare: "", skip_macros: "false" }
-          # IceCubesApp removed 2026-11-22: upstream main fails to compile on the runner Xcode (ToolbarTab.swift:82 key path), not an ODR failure.
+        app: ${{ fromJSON(github.event_name == 'pull_request' && '[{"name":"CountriesSwiftUI","repo":"nalexn/clean-architecture-swiftui","project":"CountriesSwiftUI.xcodeproj","scheme":"CountriesSwiftUI","prepare":"","skip_macros":"false"}]' || '[{"name":"SyncUps","repo":"pointfreeco/swift-composable-architecture","project":"Examples/Examples.xcodeproj","scheme":"SyncUps","prepare":"","skip_macros":"true"},{"name":"CountriesSwiftUI","repo":"nalexn/clean-architecture-swiftui","project":"CountriesSwiftUI.xcodeproj","scheme":"CountriesSwiftUI","prepare":"","skip_macros":"false"}]') }}
     steps:
       - uses: actions/checkout@v7
         with:
