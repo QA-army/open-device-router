@@ -1,7 +1,7 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Ajv } from "ajv";
+import { Ajv, type ValidateFunction } from "ajv";
 import { parse } from "yaml";
 import type { Provider } from "../core/types.js";
 
@@ -121,38 +121,164 @@ export function checkPolicy(p: Provider, file: string, now: Date): Issue[] {
   return issues;
 }
 
-export function loadRegistry(dir: string = DEFAULT_REGISTRY_DIR, now: Date = new Date()): Registry {
+const MAX_REGISTRY_CACHE_ENTRIES = 16;
+
+type CachedItem =
+  | { kind: "issue"; issue: Issue }
+  | { kind: "provider"; file: string; provider: Provider; duplicate: boolean };
+
+interface CachedRegistry {
+  signature: string;
+  providers: readonly Provider[];
+  baseIssues: readonly Issue[];
+  maxCheckedMs: number;
+  items: readonly CachedItem[];
+}
+
+let cachedValidator: { key: string; validate: ValidateFunction } | undefined;
+const registryCache = new Map<string, CachedRegistry>();
+
+function statStamp(path: string): string {
+  const st = statSync(path, { bigint: true });
+  return `${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
+}
+
+function getValidator(): { key: string; validate: ValidateFunction } {
+  const key = statStamp(SCHEMA_PATH);
+  if (cachedValidator && cachedValidator.key === key) return cachedValidator;
   const ajv = new Ajv({ allErrors: true, strict: true });
   const validate = ajv.compile(JSON.parse(readFileSync(SCHEMA_PATH, "utf8")));
-  const providers: Provider[] = [];
-  const issues: Issue[] = [];
-  const seen = new Set<string>();
+  cachedValidator = { key, validate };
+  return cachedValidator;
+}
 
-  for (const file of readdirSync(dir).sort()) {
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object") {
+    Object.freeze(value);
+    for (const v of Object.values(value as Record<string, unknown>)) deepFreeze(v);
+  }
+  return value;
+}
+
+function directorySignature(dir: string, files: string[], schemaKey: string): string | undefined {
+  let sig = schemaKey;
+  for (const file of files) {
     if (!file.endsWith(".yaml")) {
-      if (!file.startsWith(".")) issues.push({ file, level: "error", message: "provider files must end in .yaml" });
+      sig += `|${file}`;
+      continue;
+    }
+    try {
+      sig += `|${file}:${statStamp(join(dir, file))}`;
+    } catch {
+      return undefined;
+    }
+  }
+  return sig;
+}
+
+function resolveIssues(entry: CachedRegistry, now: Date): readonly Issue[] {
+  if (entry.maxCheckedMs <= now.getTime() + DAY_MS) return entry.baseIssues;
+  const issues: Issue[] = [];
+  for (const item of entry.items) {
+    if (item.kind === "issue") {
+      issues.push(item.issue);
+    } else {
+      if (item.duplicate) issues.push({ file: item.file, level: "error", message: `duplicate id ${item.provider.id}` });
+      issues.push(...checkPolicy(item.provider, item.file, now));
+    }
+  }
+  return issues;
+}
+
+function loadRegistryEntry(dir: string = DEFAULT_REGISTRY_DIR): CachedRegistry {
+  const resolvedDir = resolve(dir);
+  const { key: schemaKey, validate } = getValidator();
+  const files = readdirSync(resolvedDir).sort();
+  const signature = directorySignature(resolvedDir, files, schemaKey);
+  if (signature !== undefined) {
+    const hit = registryCache.get(resolvedDir);
+    if (hit && hit.signature === signature) return hit;
+  }
+
+  const providers: Provider[] = [];
+  const items: CachedItem[] = [];
+  const seen = new Set<string>();
+  let maxCheckedMs = -Infinity;
+
+  for (const file of files) {
+    if (!file.endsWith(".yaml")) {
+      if (!file.startsWith(".")) {
+        items.push({ kind: "issue", issue: { file, level: "error", message: "provider files must end in .yaml" } });
+      }
       continue;
     }
     let data: unknown;
     try {
-      data = parse(readFileSync(join(dir, file), "utf8"));
+      data = parse(readFileSync(join(resolvedDir, file), "utf8"));
     } catch (e) {
-      issues.push({ file, level: "error", message: `YAML parse error: ${(e as Error).message}` });
+      items.push({ kind: "issue", issue: { file, level: "error", message: `YAML parse error: ${(e as Error).message}` } });
       continue;
     }
     if (!validate(data)) {
       for (const e of validate.errors ?? []) {
-        issues.push({ file, level: "error", message: `${e.instancePath || "/"} ${e.message ?? "is invalid"}` });
+        items.push({ kind: "issue", issue: { file, level: "error", message: `${e.instancePath || "/"} ${e.message ?? "is invalid"}` } });
       }
       continue;
     }
     const p = data as unknown as Provider;
-    if (seen.has(p.id)) issues.push({ file, level: "error", message: `duplicate id ${p.id}` });
+    const duplicate = seen.has(p.id);
     seen.add(p.id);
-    issues.push(...checkPolicy(p, file, now));
+    const checked = Date.parse(`${p.checked_at}T00:00:00Z`);
+    if (!Number.isNaN(checked) && checked > maxCheckedMs) maxCheckedMs = checked;
+    items.push({ kind: "provider", file, provider: p, duplicate });
     providers.push(p);
   }
-  return { providers, issues };
+
+  const baseNow = new Date(Number.isFinite(maxCheckedMs) ? maxCheckedMs : 0);
+  const baseIssues: Issue[] = [];
+  for (const item of items) {
+    if (item.kind === "issue") {
+      baseIssues.push(item.issue);
+    } else {
+      if (item.duplicate) baseIssues.push({ file: item.file, level: "error", message: `duplicate id ${item.provider.id}` });
+      baseIssues.push(...checkPolicy(item.provider, item.file, baseNow));
+    }
+  }
+
+  const entry: CachedRegistry = {
+    signature: signature ?? "",
+    providers: deepFreeze(providers),
+    baseIssues: deepFreeze(baseIssues),
+    maxCheckedMs,
+    items: deepFreeze(items),
+  };
+
+  if (signature !== undefined) {
+    if (registryCache.size >= MAX_REGISTRY_CACHE_ENTRIES && !registryCache.has(resolvedDir)) {
+      const oldest = registryCache.keys().next().value;
+      if (oldest !== undefined) registryCache.delete(oldest);
+    }
+    registryCache.set(resolvedDir, entry);
+  }
+  return entry;
+}
+
+export function loadRegistry(dir: string = DEFAULT_REGISTRY_DIR, now: Date = new Date()): Registry {
+  const entry = loadRegistryEntry(dir);
+  const issues = resolveIssues(entry, now);
+  return {
+    providers: structuredClone(entry.providers) as Provider[],
+    issues: structuredClone(issues) as Issue[],
+  };
+}
+
+/** @internal Read-only frozen view of the cached registry for callers that never mutate providers. */
+export function loadRegistryReadonly(
+  dir: string = DEFAULT_REGISTRY_DIR,
+  now: Date = new Date(),
+): { providers: readonly Provider[]; issues: readonly Issue[] } {
+  const entry = loadRegistryEntry(dir);
+  return { providers: entry.providers, issues: resolveIssues(entry, now) };
 }
 
 export function findProvider(providers: Provider[], id: string): Provider | undefined {

@@ -39,8 +39,11 @@ export async function reconcile(
     } else {
       const { accountTrial, createDeviceFarmCli, meteredDeviceMinutes } = await import("./drivers/aws-device-farm-api.js");
       const api = opts.deviceFarm ?? createDeviceFarmCli(env);
-      const usage = await meteredDeviceMinutes(api);
-      const trial = await accountTrial(api);
+      const [usageResult, trialResult] = await Promise.allSettled([meteredDeviceMinutes(api), accountTrial(api)]);
+      if (usageResult.status === "rejected") throw usageResult.reason;
+      if (trialResult.status === "rejected") throw trialResult.reason;
+      const usage = usageResult.value;
+      const trial = trialResult.value;
       trialTotal = trial.total;
       providerMinutes = Math.max(usage, trial.total - trial.remaining);
     }

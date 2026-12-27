@@ -2,7 +2,7 @@ import { createInterface } from "node:readline";
 import { holdsCapacity, loadState, remainingFor, type State } from "../core/ledger.js";
 import { route, TYPE_ORDER, type RouteRequest } from "../core/router.js";
 import { BUILD_FORMATS, INPUTS, isSurface, KEYS, SURFACES, type Provider } from "../core/types.js";
-import { loadRegistry } from "../registry/load.js";
+import { loadRegistryReadonly } from "../registry/load.js";
 import { VERSION } from "../version.js";
 
 // `odr mcp`: a Model Context Protocol server over stdio (newline-delimited JSON-RPC 2.0).
@@ -33,10 +33,10 @@ export interface ServerDeps {
 
 const defaultDeps: ServerDeps = {
   providers: () => {
-    const { providers, issues } = loadRegistry();
+    const { providers, issues } = loadRegistryReadonly();
     const errors = issues.filter((i) => i.level === "error");
     if (errors.length) throw new Error(`registry has ${errors.length} error(s); run \`odr validate\``);
-    return providers;
+    return providers as Provider[];
   },
   state: () => loadState(),
   now: () => new Date(),
