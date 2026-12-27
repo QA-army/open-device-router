@@ -29,7 +29,7 @@ jobs:
       fail-fast: false
       matrix:
         app:
-          - { name: SyncUps, repo: pointfreeco/swift-composable-architecture, project: Examples/SyncUps/SyncUps.xcodeproj, scheme: SyncUps, prepare: "", skip_macros: "true" }
+          - { name: SyncUps, repo: pointfreeco/swift-composable-architecture, project: Examples/Examples.xcodeproj, scheme: SyncUps, prepare: "", skip_macros: "true" }
           - { name: CountriesSwiftUI, repo: nalexn/clean-architecture-swiftui, project: CountriesSwiftUI.xcodeproj, scheme: CountriesSwiftUI, prepare: "", skip_macros: "false" }
           # IceCubesApp removed 2026-11-22: upstream main fails to compile on the runner Xcode (ToolbarTab.swift:82 key path), not an ODR failure.
     steps:
