@@ -87,6 +87,7 @@ jobs:
           name: session-github-android
           path: bench/tmp/out
           if-no-files-found: warn
+          retention-days: 14
 
   ios-github:
     runs-on: macos-15
@@ -123,6 +124,7 @@ jobs:
           if-no-files-found: warn
 
   # Cloud providers. Each runs only when its key is a repository secret. Results stay as artifacts.
+          retention-days: 14
   cloud:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -169,6 +171,7 @@ jobs:
           name: session-cloud-${{ matrix.provider }}-${{ matrix.platform }}
           path: bench/tmp/out
           if-no-files-found: warn
+          retention-days: 14
 
   prepare-review:
     needs: [android-github, ios-github]

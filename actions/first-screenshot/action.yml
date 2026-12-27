@@ -86,6 +86,8 @@ runs:
     - uses: actions/setup-node@v7
       with:
         node-version: 22
+        cache: npm
+        cache-dependency-path: ${{ github.action_path }}/../../package-lock.json
 
     - name: Build odr
       shell: bash
@@ -202,6 +204,7 @@ runs:
         name: ${{ inputs.artifact-name || format('odr-first-screenshot-{0}', inputs.platform) }}
         path: ${{ steps.shot.outputs.dir }}
         if-no-files-found: ignore
+        retention-days: 7
 
     - name: Post the screenshots
       if: always() && steps.shot.outputs.dir != ''

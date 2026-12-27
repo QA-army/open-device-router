@@ -46,6 +46,13 @@ jobs:
         if: matrix.app.prepare != ''
         working-directory: app
         run: ${{ matrix.app.prepare }}
+      - name: Cache Xcode DerivedData for OSS fixture app
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/odr-dd
+          key: odr-oss-dd-${{ runner.os }}-${{ matrix.app.name }}-${{ hashFiles('app/**/Package.resolved', 'app/**/*.pbxproj') }}
+          restore-keys: |
+            odr-oss-dd-${{ runner.os }}-${{ matrix.app.name }}-
       - id: shot
         uses: ./actions/first-screenshot
         with:
