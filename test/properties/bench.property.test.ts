@@ -37,6 +37,7 @@ test("913b304: a session result is publishable only if at least one sample reach
   const root = mkdtempSync(join(tmpdir(), "odr-summarize-"));
   cpSync("bench/summarize.mjs", join(root, "bench/summarize.mjs"), { recursive: true });
   cpSync("bench/schema", join(root, "bench/schema"), { recursive: true });
+  symlinkSync(resolve("registry"), join(root, "registry"), "junction");
   symlinkSync(resolve("node_modules"), join(root, "node_modules"), "junction");
   const published = readdirSync("bench/results", { recursive: true }).map(String)
     .filter((file) => file.endsWith(".json"))
@@ -54,7 +55,9 @@ test("913b304: a session result is publishable only if at least one sample reach
     }
     writeFileSync(file, JSON.stringify({ ...result, samples }));
     const { status, stderr } = spawnSync(process.execPath, [join(root, "bench/summarize.mjs")], { encoding: "utf8" });
-    assert.equal(status !== 0 && /no sample reached a device/.test(stderr), samples.every((sample) => !sample.device), stderr);
+    const refused = samples.every((sample) => !sample.device);
+    assert.equal(status, refused ? 1 : 0, stderr);
+    assert.equal(/no sample reached a device/.test(stderr), refused);
   }), { numRuns: 5, examples: [[published[0]!, Array(10).fill(true), true], [published[0]!, Array(10).fill(true), false]] });
 });
 

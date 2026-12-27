@@ -109,7 +109,7 @@ test("58d2e3b: Kernel's list finds exactly this reservation's browsers, on any p
     };
     const found = await kernelCloud("test-key", { fetch: fake }).openFor!(mine);
     assert.deepEqual(found, browsers.filter((row) => row.tags === own).map((row) => row.id));
-  }), { numRuns: 40 });
+  }), { numRuns: 40, endOnFailure: true }); // Shrinking would replay long waits.
 });
 
 test("58d2e3b: a browser still being created is never reported closed, and none stays open once release returns", async () => {
@@ -126,5 +126,5 @@ test("58d2e3b: a browser still being created is never reported closed, and none 
     await Promise.all([allocating, releasing]);
     assert.equal((await driver.verifyClosed()).status, "verified");
     assert.equal(open(), 0);
-  }), { numRuns: 40 });
+  }), { numRuns: 40, endOnFailure: true }); // Shrinking would replay long waits.
 });
