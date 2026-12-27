@@ -29,8 +29,8 @@ jobs:
       fail-fast: false
       matrix:
         app:
-          - { name: SyncUps, repo: pointfreeco/swift-composable-architecture, project: Examples/Examples.xcodeproj, scheme: SyncUps, prepare: "", skip_macros: "true" }
-          - { name: CountriesSwiftUI, repo: nalexn/clean-architecture-swiftui, project: CountriesSwiftUI.xcodeproj, scheme: CountriesSwiftUI, prepare: "", skip_macros: "false" }
+          - { name: SyncUps, repo: pointfreeco/swift-composable-architecture, ref: "85417e000eeb2bcd2ea192985a622661f140ddce", project: Examples/SyncUps/SyncUps.xcodeproj, scheme: SyncUps, prepare: "", skip_macros: "true" }
+          - { name: CountriesSwiftUI, repo: nalexn/clean-architecture-swiftui, ref: "", project: CountriesSwiftUI.xcodeproj, scheme: CountriesSwiftUI, prepare: "", skip_macros: "false" }
           # IceCubesApp removed 2026-11-22: upstream main fails to compile on the runner Xcode (ToolbarTab.swift:82 key path), not an ODR failure.
     steps:
       - uses: actions/checkout@v7
@@ -40,6 +40,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: ${{ matrix.app.repo }}
+          ref: ${{ matrix.app.ref }}
           path: app
           persist-credentials: false
       - name: Prepare
