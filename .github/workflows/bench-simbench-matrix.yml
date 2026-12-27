@@ -165,18 +165,21 @@ jobs:
           name: ${{ inputs.runtime_cache_probe && 'runtime-cache-environment' || format('diagnostic-phases-{0}-{1}-{2}', matrix.runner, matrix.slot, github.run_attempt) }}
           path: bench/tmp/diagnostics/
           if-no-files-found: ignore
+          retention-days: 14
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ${{ inputs.runtime_cache_probe && 'runtime-cache-cold-trial' || format('simbench-{0}-{1}', matrix.runner, matrix.slot) }}
           path: bench/tmp/out
           if-no-files-found: warn
+          retention-days: 14
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: cards-${{ matrix.runner }}-${{ matrix.slot }}
           path: bench/tmp/cards
           if-no-files-found: ignore
+          retention-days: 14
 
   android:
     name: ${{ inputs.runtime_cache_probe && 'Runtime cache experiment excludes Android' || 'android' }}
@@ -226,12 +229,14 @@ jobs:
           name: simbench-android
           path: bench/tmp/out
           if-no-files-found: warn
+          retention-days: 14
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: cards-android
           path: bench/tmp/cards
           if-no-files-found: ignore
+          retention-days: 14
 
   publish:
     name: ${{ inputs.runtime_cache_probe && 'Runtime cache experiment excludes publication' || 'prepare-review' }}

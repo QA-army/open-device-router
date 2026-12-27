@@ -44,3 +44,4 @@ jobs:
           name: npm-package
           path: ${{ runner.temp }}/qa-army-opendevicerouter-*.tgz
           if-no-files-found: error
+          retention-days: 7

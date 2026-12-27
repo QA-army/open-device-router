@@ -71,12 +71,14 @@ jobs:
           name: bench-chromium-first-frame
           path: bench/tmp/out
           if-no-files-found: warn
+          retention-days: 14
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: rejected-chromium-first-frame
           path: bench/tmp/rejected
           if-no-files-found: ignore
+          retention-days: 14
 
   refresh-benchmarks:
     needs: [chromium-first-frame]

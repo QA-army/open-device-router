@@ -43,12 +43,14 @@ jobs:
           name: bench-ios-simulator
           path: bench/tmp/out
           if-no-files-found: warn
+          retention-days: 14
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: rejected-ios-simulator
           path: bench/tmp/rejected
           if-no-files-found: ignore
+          retention-days: 14
 
   android-emulator:
     runs-on: ubuntu-24.04
@@ -72,12 +74,14 @@ jobs:
           name: bench-android-emulator
           path: bench/tmp/out
           if-no-files-found: warn
+          retention-days: 14
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: rejected-android-emulator
           path: bench/tmp/rejected
           if-no-files-found: ignore
+          retention-days: 14
 
   prepare-review:
     needs: [ios-simulator, android-emulator]
