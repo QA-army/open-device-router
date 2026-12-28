@@ -107,7 +107,6 @@ export function awsCredentialGaps(env: NodeJS.ProcessEnv): string[] {
     .some(file => Boolean(file) && existsSync(file as string));
   const other = Boolean(env.AWS_PROFILE) || Boolean(env.AWS_WEB_IDENTITY_TOKEN_FILE) || Boolean(env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI) || shared;
   if (access && secret) return missing;
-  if (other && access === secret) return missing;
   if (access !== secret && !other) {
     if (!access) missing.push("AWS_ACCESS_KEY_ID");
     if (!secret) missing.push("AWS_SECRET_ACCESS_KEY");

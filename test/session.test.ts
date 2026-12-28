@@ -9,7 +9,8 @@ import Ajv2020 from "ajv/dist/2020.js";
 import { loadState, saveState, emptyState } from "../src/core/ledger.js";
 import { loadRegistry } from "../src/registry/load.js";
 import { allocate, sweep, withSession, RouteRefusedError, SessionError } from "../src/session/session.js";
-import { isUsableFrame, decodePng, frameDifference } from "../src/session/png.js";
+import { isUsableFrame, decodePng, frameDifference, frameProblem } from "../src/session/png.js";
+import { shutdownClean } from "../src/session/drivers/agent-device.js";
 import { midsceneInterface } from "../src/sdk/midscene.js";
 import { escapeTypeText, deviceSlug } from "../src/session/drivers/appetize.js";
 import { fakeDriver, makePng, type FakeLog } from "./fixtures/fake-driver.js";
@@ -219,8 +220,7 @@ test("Appetize text escaping and device slugs", () => {
   assert.equal(deviceSlug("iPhone 16 Pro"), "iphone16pro");
 });
 
-test("agent-device shutdown report: clean only when nothing is pending", async () => {
-  const { shutdownClean } = await import("../src/session/drivers/agent-device.js");
+test("agent-device shutdown report: clean only when nothing is pending", () => {
   const clean = { providerReleases: { completed: ["l1"], pending: [], unknown: [] }, runners: { stopped: ["d"], handedOff: [] }, requests: { drained: 1, abandoned: 0 }, sessions: { closed: 1, failed: 0 }, platformOwners: "closed", plugins: { disposed: [], failed: [], pending: [] } };
   assert.equal(shutdownClean(clean), true);
   assert.equal(shutdownClean({ ...clean, platformOwners: "pending" }), false);
@@ -228,8 +228,7 @@ test("agent-device shutdown report: clean only when nothing is pending", async (
   assert.equal(shutdownClean({ ...clean, runners: { stopped: [], handedOff: ["d"] } }), false);
 });
 
-test("frameProblem explains why a frame is not usable", async () => {
-  const { frameProblem } = await import("../src/session/png.js");
+test("frameProblem explains why a frame is not usable", () => {
   assert.equal(frameProblem(makePng(64, 128)), undefined);
   assert.match(frameProblem(makePng(64, 128, true)) ?? "", /^flat colour/);
   assert.match(frameProblem(Buffer.from("not a png")) ?? "", /^undecodable/);

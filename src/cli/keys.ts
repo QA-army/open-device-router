@@ -41,27 +41,18 @@ function formatAllowanceShort(a: Allowance): string {
     return "unlimited";
   }
   const renew = a.type === "monthly" ? "/mo" : a.type === "daily" ? "/day" : a.type === "one_time" ? " 1x" : " (unverified)";
-  if (a.unit === "usd") {
+  if (a.unit === "usd" || a.unit === "credit") {
+    const label = a.unit === "usd" ? `$${a.amount}` : `${a.amount?.toLocaleString("en-US")} credits`;
+    const prefix = a.unit === "usd" ? "~" : "";
     const rates = Object.values(a.per_minute ?? {}).filter((r) => r > 0);
     if (rates.length) {
       const mins = rates.map((r) => Math.floor((a.amount ?? 0) / r));
       const lo = Math.min(...mins);
       const hi = Math.max(...mins);
-      const minText = lo === hi ? `~${hi.toLocaleString("en-US")} min` : `~${lo.toLocaleString("en-US")}-${hi.toLocaleString("en-US")} min`;
-      return `$${a.amount}${renew} (${minText})`;
+      const minText = lo === hi ? `${prefix}${hi.toLocaleString("en-US")} min` : `${prefix}${lo.toLocaleString("en-US")}-${hi.toLocaleString("en-US")} min`;
+      return `${label}${renew} (${minText})`;
     }
-    return `$${a.amount}${renew}`;
-  }
-  if (a.unit === "credit") {
-    const rates = Object.values(a.per_minute ?? {}).filter((r) => r > 0);
-    if (rates.length) {
-      const mins = rates.map((r) => Math.floor((a.amount ?? 0) / r));
-      const lo = Math.min(...mins);
-      const hi = Math.max(...mins);
-      const minText = lo === hi ? `${hi.toLocaleString("en-US")} min` : `${lo.toLocaleString("en-US")}-${hi.toLocaleString("en-US")} min`;
-      return `${a.amount?.toLocaleString("en-US")} credits${renew} (${minText})`;
-    }
-    return `${a.amount?.toLocaleString("en-US")} credits${renew}`;
+    return `${label}${renew}`;
   }
   const unit = a.unit === "device_minute" ? "device min" : a.unit === "browser_minute" ? "browser min" : "min";
   const manual = a.manual_only ? " manual" : "";
