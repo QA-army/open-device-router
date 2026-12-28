@@ -74,7 +74,11 @@ for r in $(seq 1 "$ROUNDS"); do
   t3=$(now); $AD press 540 1200 "${SEL[@]}" --json > "$p-tap.json" 2>&1; ok "$p-tap.json"; tap_ok=$?; t4=$(now)
   tap_tries=1
   while [ $tap_ok -ne 0 ] && [ $tap_tries -lt 3 ] && grep -q "system dialog is blocking" "$p-tap.json"; do
-    $AD alert dismiss "${SEL[@]}" --json > "$p-retry$tap_tries-dismiss.json" 2>&1; dismissals=$((dismissals + 1)); sleep 1
+    cp "$p-tap.json" "$p-blocked$tap_tries.json"
+    $AD alert dismiss "${SEL[@]}" --json > "$p-retry$tap_tries-dismiss.json" 2>&1; dismissals=$((dismissals + 1))
+    # If agent-device found no button to press on the ANR dialog, fall back to Back, which closes it.
+    ok "$p-retry$tap_tries-dismiss.json" || { adb -s "$SERIAL" shell input keyevent 4 >/dev/null 2>&1; echo back > "$p-retry$tap_tries-fallback.txt"; }
+    sleep 1
     t3=$(now); $AD press 540 1200 "${SEL[@]}" --json > "$p-tap.json" 2>&1; ok "$p-tap.json"; tap_ok=$?; t4=$(now)
     tap_tries=$((tap_tries + 1))
   done
@@ -94,12 +98,17 @@ s = {"serial": serial, "serial_listed": listed > 0, "rounds": len(rows),
      "open_ok": rate("open"), "screenshot_ok": rate("screenshot"), "tap_ok": rate("tap"), "close_ok": rate("close"),
      "all_ok": sum(1 for r in rows if r["open"] and r["screenshot"] and r["tap"] and r["close"]),
      "rounds_needing_dismiss": sum(1 for r in rows if r["dialogs_dismissed"] > 0),
+     "taps_ok_first_try": sum(1 for r in rows if r["tap"] and r["tap_tries"] == 1),
      "screenshot_ms_median": med("screenshot_ms", "screenshot"), "tap_ms_median": med("tap_ms", "tap")}
 json.dump(s, open(f"{out}/probe.json", "w"))
 print("PROBE_SUMMARY " + json.dumps(s))
 PY
 echo "----- focus at start"; cat "$OUT/focus-at-start.txt"
 # Echo the first failure of each kind, since artifacts are not always reachable from where results are read.
+for f in $(ls "$OUT"/rounds/*-blocked*.json "$OUT"/rounds/*-retry*-dismiss.json "$OUT"/rounds/*-pre-alert-dismiss.json 2>/dev/null | head -6); do
+  echo "----- $(basename "$f")"; head -c 1500 "$f"; echo
+done
+echo "----- Back fallbacks used: $(ls "$OUT"/rounds/*-fallback.txt 2>/dev/null | wc -l)"
 for k in open shot tap close pre-alert-get pre-alert-dismiss; do
   f=$(grep -l '"success": false' "$OUT"/rounds/*-$k.json 2>/dev/null | head -1)
   [ -n "$f" ] && { echo "----- first failing $k: $(basename "$f")"; head -c 1500 "$f"; echo; }
