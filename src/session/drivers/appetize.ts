@@ -164,26 +164,69 @@ async function ownedDaemons(home: string): Promise<number[]> {
   }
 }
 
-async function killOwned(home: string): Promise<number> {
-  const pids = await ownedDaemons(home);
+const KILL_GRACE_MS = 3_000;
+const KILL_POLL_MS = 50;
+const CLOSED_POLL_BACKOFF_MS = [250, 500, 1_000, 2_000, 5_000] as const;
+
+function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException)?.code === "EPERM";
+  }
+}
+
+export async function killOwned(
+  home: string,
+  findPids: (home: string) => Promise<number[]> = ownedDaemons,
+): Promise<number> {
+  const pids = await findPids(home);
+  if (pids.length === 0) return 0;
+  const live = new Set<number>();
   for (const pid of pids) {
     try {
       process.kill(pid, "SIGTERM");
-    } catch {
-      /* gone */
+      live.add(pid);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === "EPERM") live.add(pid);
     }
   }
-  if (pids.length) {
-    await new Promise((r) => setTimeout(r, 3_000));
-    for (const pid of await ownedDaemons(home)) {
-      try {
-        process.kill(pid, "SIGKILL");
-      } catch {
-        /* gone */
+  if (live.size > 0) {
+    const deadline = Date.now() + KILL_GRACE_MS;
+    while (live.size > 0) {
+      for (const pid of live) {
+        if (!isProcessAlive(pid)) live.delete(pid);
+      }
+      if (live.size === 0) break;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      await new Promise((r) => setTimeout(r, Math.min(KILL_POLL_MS, remaining)));
+    }
+    if (live.size > 0) {
+      const remainingPids = await findPids(home);
+      const killed = new Set<number>();
+      for (const pid of remainingPids) {
+        try {
+          process.kill(pid, "SIGKILL");
+          killed.add(pid);
+        } catch {
+          /* gone */
+        }
+      }
+      const killDeadline = Date.now() + 250;
+      while (killed.size > 0) {
+        for (const pid of killed) {
+          if (!isProcessAlive(pid)) killed.delete(pid);
+        }
+        if (killed.size === 0) break;
+        const remaining = killDeadline - Date.now();
+        if (remaining <= 0) break;
+        await new Promise((r) => setTimeout(r, Math.min(10, remaining)));
       }
     }
   }
-  return (await ownedDaemons(home)).length;
+  return (await findPids(home)).length;
 }
 
 class AppetizeDriver implements Driver {
@@ -465,6 +508,7 @@ async function closedAtProvider(
   if (daemonsLeft > 0) return { status: "unverified", method: "driver", detail: `${daemonsLeft} CLI daemon(s) still running` };
   if (!hasHistoryOwner(owner)) return { status: "unverified", method: "provider_api", detail: "No attempt-owned target or provider session identity" };
   const until = Date.now() + 60_000;
+  let attempt = 0;
   for (;;) {
     try {
       const rows = await sessionsSince(env, from, owner, until);
@@ -472,12 +516,14 @@ async function closedAtProvider(
         if (rows.length === 1) keep(rows[0]!);
         return { status: "verified", method: "provider_api", detail: `${rows.length} session(s) closed per /v2/sessions` };
       }
-      if (!rows.length && Date.now() > until) return { status: "unverified", method: "provider_api", detail: "no session record found" };
+      if (!rows.length && Date.now() >= until) return { status: "unverified", method: "provider_api", detail: "no session record found" };
     } catch {
       if (Date.now() >= until) return { status: "unverified", method: "provider_api", detail: "Complete provider history was unavailable" };
     }
-    if (Date.now() > until) return { status: "unverified", method: "provider_api", detail: "session still open per /v2/sessions" };
-    await new Promise((r) => setTimeout(r, 5_000));
+    const remaining = until - Date.now();
+    if (remaining <= 0) return { status: "unverified", method: "provider_api", detail: "session still open per /v2/sessions" };
+    const delay = CLOSED_POLL_BACKOFF_MS[Math.min(attempt++, CLOSED_POLL_BACKOFF_MS.length - 1)]!;
+    await new Promise((r) => setTimeout(r, Math.min(delay, remaining)));
   }
 }
 

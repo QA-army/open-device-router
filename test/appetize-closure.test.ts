@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { performance } from "node:perf_hooks";
 import { setImmediate } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
-import { appetizeDriver } from "../src/session/drivers/appetize.js";
+import { appetizeDriver, killOwned } from "../src/session/drivers/appetize.js";
 import type { ClosureResult, Locator } from "../src/session/types.js";
 
 const start = Date.parse("2026-01-08T15:00:00Z");
@@ -90,4 +93,81 @@ test("Appetize sweep verifies closure only from complete, owned history", async 
   for (const [name, owner, rows] of rejected) {
     await t.test(name, async (t) => { await verify(t, owner, rows, "unverified"); });
   }
+});
+
+test("Appetize closedAtProvider uses exponential backoff (250->500->1000->2000->5000ms) within 60s ceiling", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: start + 5000 });
+  const callTimes: number[] = [];
+  t.mock.method(globalThis, "fetch", async (address: string | URL, init: RequestInit = {}) => {
+    const url = new URL(address);
+    if (init.method === "DELETE") return Response.json({});
+    assert.equal(url.pathname, "/v2/sessions");
+    callTimes.push(Date.now() - (start + 5000));
+    // Close after 5 unsuccessful polls so we observe the full 250, 500, 1000, 2000, 5000 sequence.
+    return Response.json(callTimes.length <= 5 ? page([live]) : page([stopped]));
+  });
+  let result: ClosureResult | undefined;
+  const done = appetizeDriver.sweep(owned, { APPETIZE_API_TOKEN: "synthetic" }).then((r) => { result = r; });
+  for (const step of [250, 500, 1000, 2000, 5000]) {
+    await setImmediate();
+    assert.equal(result, undefined);
+    t.mock.timers.tick(step);
+  }
+  await setImmediate();
+  await done;
+  assert.equal(result?.status, "verified");
+  assert.deepEqual(callTimes, [0, 250, 750, 1750, 3750, 8750]);
+});
+
+test("Appetize killOwned polls 50ms for fast SIGTERM exit, SIGKILLs stubborn daemons at 3s, and handles ESRCH", async (t) => {
+  await t.test("clean SIGTERM exit returns quickly without waiting 3s", async (t) => {
+    const home = mkdtempSync("/tmp/odr-a-test-");
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 60000)", "appetize-test-daemon"], {
+      env: { ...process.env, APPETIZE_CLI_HOME: home },
+      stdio: "ignore",
+    });
+    t.after(() => {
+      try { child.kill("SIGKILL"); } catch { /* gone */ }
+      rmSync(home, { recursive: true, force: true });
+    });
+    await new Promise((r) => setTimeout(r, 40));
+    const t0 = performance.now();
+    const left = await killOwned(home);
+    const elapsed = performance.now() - t0;
+    assert.equal(left, 0);
+    assert.equal(child.signalCode, "SIGTERM");
+    assert.ok(elapsed < 1500, `expected fast SIGTERM cleanup, got ${elapsed.toFixed(1)}ms`);
+  });
+
+  await t.test("stubborn SIGTERM-ignoring daemon is SIGKILLed after the 3s grace ceiling", async (t) => {
+    const home = mkdtempSync("/tmp/odr-a-test-");
+    const child = spawn(
+      process.execPath,
+      ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 60000);", "appetize-stubborn-daemon"],
+      { env: { ...process.env, APPETIZE_CLI_HOME: home }, stdio: "ignore" },
+    );
+    t.after(() => {
+      try { child.kill("SIGKILL"); } catch { /* gone */ }
+      rmSync(home, { recursive: true, force: true });
+    });
+    await new Promise((r) => setTimeout(r, 40));
+    const t0 = performance.now();
+    const left = await killOwned(home);
+    const elapsed = performance.now() - t0;
+    assert.equal(left, 0);
+    assert.equal(child.signalCode, "SIGKILL");
+    assert.ok(elapsed >= 2900, `expected ~3000ms grace before SIGKILL, got ${elapsed.toFixed(1)}ms`);
+  });
+
+  await t.test("already-dead ESRCH PID exits immediately without waiting", async () => {
+    const child = spawn(process.execPath, ["-e", "process.exit(0)"], { stdio: "ignore" });
+    await new Promise<void>((resolve) => child.once("exit", () => resolve()));
+    const deadPid = child.pid!;
+    let calls = 0;
+    const t0 = performance.now();
+    const left = await killOwned("/tmp/odr-a-esrch", async () => (calls++ === 0 ? [deadPid] : []));
+    const elapsed = performance.now() - t0;
+    assert.equal(left, 0);
+    assert.ok(elapsed < 200, `expected immediate ESRCH return, got ${elapsed.toFixed(1)}ms`);
+  });
 });

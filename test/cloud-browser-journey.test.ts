@@ -379,3 +379,145 @@ test("odrMultiCloudBrowserProvider skips CDP capture during acquire and periodic
   assert.equal(receipt.health.screenshots_failed, 0);
   assert.equal(receipt.health.dropped, false);
 });
+
+test("kernel: openFor fetches missing tags with bounded concurrency, preserves order, skips inline tags, caps pages, and fails closed on errors", async (t) => {
+  const target = { tenant: "ws-k", runId: "run-k", reservation: "r_0123456789abcdef" };
+  const matchTags = { odr_tenant: target.tenant, odr_run: target.runId, odr_reservation: target.reservation };
+
+  await t.test("parallel detail fetch (<= 8 in-flight) preserves row order despite out-of-order responses and skips 404", async () => {
+    const rows = Array.from({ length: 24 }, (_, i) => ({ session_id: `kb_${String(i).padStart(4, "0")}` }));
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const fakeFetch: typeof fetch = async (input) => {
+      const u = new URL(String(input));
+      if (u.pathname === "/browsers") return new Response(JSON.stringify(rows), { status: 200 });
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      const id = u.pathname.split("/").pop()!;
+      const idx = Number(id.slice(3));
+      // Earlier rows resolve slower than later rows to verify order preservation.
+      await new Promise((r) => setTimeout(r, (24 - idx) * 2));
+      inFlight--;
+      if (idx === 5) return new Response(null, { status: 404 });
+      const tags = idx % 6 === 0 ? matchTags : { odr_tenant: "other" };
+      return new Response(JSON.stringify({ session_id: id, tags }), { status: 200 });
+    };
+    const ids = await kernelCloud("test-key", { fetch: fakeFetch }).openFor!(target);
+    assert.deepEqual(ids, ["kb_0000", "kb_0006", "kb_0012", "kb_0018"]);
+    assert.ok(maxInFlight > 1, `expected parallel detail fetches, got maxInFlight=${maxInFlight}`);
+    assert.ok(maxInFlight <= 8, `expected bounded concurrency <= 8, got maxInFlight=${maxInFlight}`);
+  });
+
+  await t.test("inline tags skip detail GETs entirely", async () => {
+    let detailCalls = 0;
+    const fakeFetch: typeof fetch = async (input) => {
+      const u = new URL(String(input));
+      if (u.pathname === "/browsers") {
+        return new Response(JSON.stringify([
+          { session_id: "kb_a", tags: { odr_tenant: "other" } },
+          { session_id: "kb_b", tags: matchTags },
+        ]), { status: 200 });
+      }
+      detailCalls++;
+      return new Response(null, { status: 500 });
+    };
+    const ids = await kernelCloud("test-key", { fetch: fakeFetch }).openFor!(target);
+    assert.deepEqual(ids, ["kb_b"]);
+    assert.equal(detailCalls, 0);
+  });
+
+  await t.test("MAX_PAGES cap prevents infinite pagination and fails closed in sweep", async () => {
+    let listCalls = 0;
+    const fakeFetch: typeof fetch = async (input) => {
+      const u = new URL(String(input));
+      assert.equal(u.pathname, "/browsers");
+      listCalls++;
+      const offset = Number(u.searchParams.get("offset") ?? 0);
+      const pageRows = Array.from({ length: 100 }, (_, i) => ({
+        session_id: `kb_${offset + i}`,
+        tags: { odr_tenant: "other" },
+      }));
+      return new Response(JSON.stringify(pageRows), { status: 200 });
+    };
+    const cloud = kernelCloud("test-key", { fetch: fakeFetch });
+    await assert.rejects(() => cloud.openFor!(target), /page limit/i);
+    assert.equal(listCalls, 20);
+    const driver = createCloudBrowserDriver(cloud, { tenant: target.tenant, runId: target.runId });
+    const closure = await driver.sweep({ tenant: target.tenant, run_id: target.runId, reservation: target.reservation }, {});
+    assert.equal(closure.status, "unverified");
+  });
+
+  await t.test("transient 429 and dropped connection stop remaining fetches and reject", async () => {
+    for (const mode of ["429", "drop"] as const) {
+      const rows = Array.from({ length: 30 }, (_, i) => ({ session_id: `kb_${String(i).padStart(4, "0")}` }));
+      let detailCalls = 0;
+      const fakeFetch: typeof fetch = async (input) => {
+        const u = new URL(String(input));
+        if (u.pathname === "/browsers") return new Response(JSON.stringify(rows), { status: 200 });
+        detailCalls++;
+        const id = u.pathname.split("/").pop()!;
+        await new Promise((r) => setTimeout(r, 10));
+        if (id === "kb_0002") {
+          if (mode === "429") return new Response(null, { status: 429 });
+          throw new Error("socket hang up");
+        }
+        return new Response(JSON.stringify({ session_id: id, tags: {} }), { status: 200 });
+      };
+      const cloud = kernelCloud("test-key", { fetch: fakeFetch });
+      await assert.rejects(
+        () => cloud.openFor!(target),
+        mode === "429" ? /Vendor API 429/ : /socket hang up/,
+      );
+      // Bounded concurrency (8) + fail-fast means we do not issue all 30 detail calls.
+      assert.ok(detailCalls < 20, `expected fail-fast on ${mode}, got ${detailCalls} calls`);
+    }
+  });
+});
+
+test("cloud-browser sweepFor stops and settles sessions with bounded concurrency and stops all even if one stays unverified", async () => {
+  const ids = Array.from({ length: 16 }, (_, i) => `kb_${String(i).padStart(8, "0")}`);
+  let stopInFlight = 0;
+  let maxStopInFlight = 0;
+  let settleInFlight = 0;
+  let maxSettleInFlight = 0;
+  const stopped = new Set<string>();
+  const cloud = {
+    provider: "kernel" as const,
+    async create() { throw new Error("unused"); },
+    async openFor() { return ids; },
+    async stop(id: string) {
+      stopInFlight++;
+      maxStopInFlight = Math.max(maxStopInFlight, stopInFlight);
+      await new Promise((r) => setTimeout(r, 15));
+      stopped.add(id);
+      stopInFlight--;
+    },
+    async state(id: string) {
+      settleInFlight++;
+      maxSettleInFlight = Math.max(maxSettleInFlight, settleInFlight);
+      await new Promise((r) => setTimeout(r, 15));
+      settleInFlight--;
+      return stopped.has(id) ? "closed" as const : "active" as const;
+    },
+  };
+  const driver = createCloudBrowserDriver(cloud, { tenant: "ws-s", runId: "run-s" });
+  const closure = await driver.sweep({ tenant: "ws-s", run_id: "run-s", reservation: "r_0123456789abcdef" }, {});
+  assert.equal(closure.status, "verified");
+  assert.equal(stopped.size, ids.length);
+  assert.ok(maxStopInFlight > 1 && maxStopInFlight <= 8, `stop maxInFlight=${maxStopInFlight}`);
+  assert.ok(maxSettleInFlight > 1 && maxSettleInFlight <= 8, `settle maxInFlight=${maxSettleInFlight}`);
+
+  // When one session fails to settle, every session was still stopped and closure is unverified.
+  const stopped2 = new Set<string>();
+  const cloud2 = {
+    provider: "kernel" as const,
+    async create() { throw new Error("unused"); },
+    async openFor() { return ids; },
+    async stop(id: string) { stopped2.add(id); },
+    async state(id: string) { return id === ids[3] ? "unknown" as const : "closed" as const; },
+  };
+  const driver2 = createCloudBrowserDriver(cloud2, { tenant: "ws-s", runId: "run-s" });
+  const closure2 = await driver2.sweep({ tenant: "ws-s", run_id: "run-s", reservation: "r_0123456789abcdef" }, {});
+  assert.equal(closure2.status, "unverified");
+  assert.equal(stopped2.size, ids.length);
+});

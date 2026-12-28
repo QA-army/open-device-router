@@ -44,6 +44,9 @@ export interface CloudBrowserOptions {
 
 const reservationId = /^r_[0-9a-f]{16}$/;
 const vendorId = /^[A-Za-z0-9_-]{6,128}$/;
+const SWEEP_CONCURRENCY = 8;
+const KERNEL_DETAIL_CONCURRENCY = 8;
+const KERNEL_MAX_PAGES = 20;
 const unverified = (detail = "Provider closure unconfirmed."): ClosureResult => ({ status: "unverified", method: "provider_api", detail });
 
 async function settled(cloud: BrowserCloud, id: string): Promise<ClosureResult> {
@@ -146,10 +149,36 @@ export function createCloudBrowserDriver(cloud: BrowserCloud, options: CloudBrow
       catch { return unverified(); }
       if (!ids.length) return { status: "verified", method: "provider_api", detail: "No open session for this reservation." };
     }
-    for (const id of ids) await cloud.stop(id).catch(() => {});
-    for (const id of ids) {
-      const closure = await settled(cloud, id);
-      if (closure.status !== "verified") return closure;
+    if (ids.length === 1) {
+      await cloud.stop(ids[0]!).catch(() => {});
+      return settled(cloud, ids[0]!);
+    }
+    let stopCursor = 0;
+    const stopWorkers = Math.min(SWEEP_CONCURRENCY, ids.length);
+    await Promise.all(
+      Array.from({ length: stopWorkers }, async () => {
+        while (stopCursor < ids.length) {
+          const id = ids[stopCursor++]!;
+          await cloud.stop(id).catch(() => {});
+        }
+      }),
+    );
+    const closures = new Array<ClosureResult | undefined>(ids.length);
+    let settleCursor = 0;
+    let unverifiedFound = false;
+    const settleWorkers = Math.min(SWEEP_CONCURRENCY, ids.length);
+    await Promise.all(
+      Array.from({ length: settleWorkers }, async () => {
+        while (!unverifiedFound && settleCursor < ids.length) {
+          const idx = settleCursor++;
+          const closure = await settled(cloud, ids[idx]!);
+          closures[idx] = closure;
+          if (closure.status !== "verified") unverifiedFound = true;
+        }
+      }),
+    );
+    for (const closure of closures) {
+      if (closure && closure.status !== "verified") return closure;
     }
     return { status: "verified", method: "provider_api" };
   }
@@ -258,27 +287,73 @@ export function kernelCloud(apiKey: string, opts: { fetch?: Fetch; baseUrl?: str
         return record.odr_tenant === want.odr_tenant && record.odr_run === want.odr_run && record.odr_reservation === want.odr_reservation;
       };
       const ids: string[] = [];
-      for (let offset = 0; ; offset += 100) {
+      for (let page = 0; page < KERNEL_MAX_PAGES; page++) {
+        const offset = page * 100;
         const rows = await json(await call(`${base}/browsers?status=active&limit=100&offset=${offset}`, { headers })) as unknown;
         if (!Array.isArray(rows)) throw new Error("Kernel list response is not an array.");
+        const entries: Array<{ id: string; tags: unknown }> = [];
+        const missingIndices: number[] = [];
         for (const entry of rows) {
           const row = entry as { session_id?: unknown; tags?: unknown };
           const id = typeof row?.session_id === "string" ? row.session_id : "";
           if (!id) continue;
-          let rowTags = row.tags;
+          const idx = entries.length;
+          entries.push({ id, tags: row.tags });
+          if (row.tags === undefined) missingIndices.push(idx);
+        }
+        type DetailOutcome = { ok: true; skipped: boolean; tags?: unknown } | { ok: false; error: unknown };
+        const detailOutcomes = new Map<number, DetailOutcome>();
+        if (missingIndices.length > 0) {
+          let cursor = 0;
+          let failed = false;
+          const workerCount = Math.min(KERNEL_DETAIL_CONCURRENCY, missingIndices.length);
+          await Promise.all(
+            Array.from({ length: workerCount }, async () => {
+              while (!failed && cursor < missingIndices.length) {
+                const entryIdx = missingIndices[cursor++]!;
+                const id = entries[entryIdx]!.id;
+                try {
+                  const detail = await call(`${base}/browsers/${encodeURIComponent(id)}?include_deleted=true`, { headers });
+                  if (detail.status === 404) {
+                    detailOutcomes.set(entryIdx, { ok: true, skipped: true });
+                    continue;
+                  }
+                  const rowTags = (await json(detail)).tags;
+                  if (rowTags === undefined || rowTags === null) {
+                    failed = true;
+                    detailOutcomes.set(entryIdx, {
+                      ok: false,
+                      error: new Error("Kernel browser record lacks tags for reservation verification."),
+                    });
+                    continue;
+                  }
+                  detailOutcomes.set(entryIdx, { ok: true, skipped: false, tags: rowTags });
+                } catch (error) {
+                  failed = true;
+                  detailOutcomes.set(entryIdx, { ok: false, error });
+                }
+              }
+            }),
+          );
+        }
+        for (let i = 0; i < entries.length; i++) {
+          const entry = entries[i]!;
+          let rowTags = entry.tags;
           if (rowTags === undefined) {
-            const detail = await call(`${base}/browsers/${encodeURIComponent(id)}?include_deleted=true`, { headers });
-            if (detail.status === 404) continue;
-            rowTags = (await json(detail)).tags;
+            const outcome = detailOutcomes.get(i);
+            if (!outcome) continue;
+            if (!outcome.ok) throw outcome.error;
+            if (outcome.skipped) continue;
+            rowTags = outcome.tags;
           }
           if (rowTags === undefined || rowTags === null) {
             throw new Error("Kernel browser record lacks tags for reservation verification.");
           }
-          if (matches(rowTags)) ids.push(id);
+          if (matches(rowTags)) ids.push(entry.id);
         }
-        if (rows.length < 100) break;
+        if (rows.length < 100) return ids;
       }
-      return ids;
+      throw new Error("Kernel browser list exceeded the page limit.");
     },
   };
 }
