@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import {
   hyperbrowserCloud,
   kernelCloud,
@@ -520,4 +521,73 @@ test("cloud-browser sweepFor stops and settles sessions with bounded concurrency
   const closure2 = await driver2.sweep({ tenant: "ws-s", run_id: "run-s", reservation: "r_0123456789abcdef" }, {});
   assert.equal(closure2.status, "unverified");
   assert.equal(stopped2.size, ids.length);
+});
+
+test("cloud-browser settled uses exponential backoff (50->100->200->400->500ms), clamps to 9.5s ceiling, and returns unverified on timeout", async (t) => {
+  await t.test("backoff progression reaches 500ms cap and verifies closure on transition", async (t) => {
+    const start = Date.parse("2026-01-08T15:00:00Z");
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: start });
+    const callTimes: number[] = [];
+    const cloud = {
+      provider: "hyperbrowser" as const,
+      async create() { return { id: "sess_12345678", cdpEndpoint: "wss://example.test/cdp" }; },
+      async stop() {},
+      async state() {
+        callTimes.push(Date.now() - start);
+        // After allocate resets callTimes, return "active" for 6 polls then "closed" on the 7th.
+        return callTimes.length >= 7 ? "closed" as const : "active" as const;
+      },
+    };
+    const driver = createCloudBrowserDriver(cloud, { tenant: "ws-b", runId: "run-b" }).create();
+    await driver.allocate({ tenant: "ws-b", run_id: "run-b", reservation: "r_0123456789abcdef", minutes: 5, onLocator: () => {} } as never);
+    await driver.release();
+    callTimes.length = 0;
+
+    let result: { status: string } | undefined;
+    const pending = driver.verifyClosed().then((r) => { result = r; });
+    for (const step of [50, 100, 200, 400, 500, 500]) {
+      await setImmediate();
+      assert.equal(result, undefined);
+      t.mock.timers.tick(step);
+    }
+    await setImmediate();
+    await pending;
+    assert.equal(result?.status, "verified");
+    assert.deepEqual(callTimes, [0, 50, 150, 350, 750, 1250, 1750]);
+  });
+
+  await t.test("clamps final sleep to exact 9.5s ceiling with bounded poll count when session never closes", async (t) => {
+    const start = Date.parse("2026-01-08T15:00:00Z");
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: start });
+    const callTimes: number[] = [];
+    const cloud = {
+      provider: "kernel" as const,
+      async create() { return { id: "sess_12345678", cdpEndpoint: "wss://example.test/cdp" }; },
+      async stop() {},
+      async state() {
+        callTimes.push(Date.now() - start);
+        return "active" as const;
+      },
+    };
+    const driver = createCloudBrowserDriver(cloud, { tenant: "ws-b", runId: "run-b" }).create();
+    await driver.allocate({ tenant: "ws-b", run_id: "run-b", reservation: "r_0123456789abcdef", minutes: 5, onLocator: () => {} } as never);
+    await driver.release();
+    callTimes.length = 0;
+
+    let result: { status: string } | undefined;
+    const pending = driver.verifyClosed().then((r) => { result = r; });
+    // 50+100+200+400 = 750; 17 * 500 = 8500 (total 9250); final clamped sleep = 250 (total 9500).
+    const steps = [50, 100, 200, 400, ...Array.from({ length: 17 }, () => 500), 250];
+    for (const step of steps) {
+      await setImmediate();
+      assert.equal(result, undefined);
+      t.mock.timers.tick(step);
+    }
+    await setImmediate();
+    await pending;
+    assert.equal(result?.status, "unverified");
+    assert.equal(Date.now() - start, 9_500);
+    assert.equal(callTimes.at(-1), 9_500);
+    assert.equal(callTimes.length, 23);
+  });
 });

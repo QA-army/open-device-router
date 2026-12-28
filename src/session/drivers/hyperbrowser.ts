@@ -32,6 +32,8 @@ export interface HyperbrowserSessions {
 
 const reservationId = /^r_[0-9a-f]{16}$/;
 const sessionId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const INSPECT_TIMEOUT_MS = 9_500;
+const INSPECT_POLL_BACKOFF_MS = [50, 100, 200, 400, 500] as const;
 const unknownClosure: ClosureResult = { status: "unverified", method: "provider_api", detail: "Provider closure unconfirmed." };
 
 export function createHyperbrowserDriver(attempt: HyperbrowserAttempt, sessions: HyperbrowserSessions): DriverModule {
@@ -49,12 +51,17 @@ export function createHyperbrowserDriver(attempt: HyperbrowserAttempt, sessions:
   async function inspect(reservation: string, expectedId?: string): Promise<ClosureResult> {
     try {
       const binding = await bound(reservation, expectedId);
-      for (let poll = 0; poll < 20; poll++) {
+      const until = Date.now() + INSPECT_TIMEOUT_MS;
+      let attempt = 0;
+      for (;;) {
         const state = await sessions.get(binding.sessionId);
         if (state.id !== binding.sessionId) break;
         if (state.status === "closed") return { status: "verified", method: "provider_api" };
         if (state.status !== "active") break;
-        if (poll < 19) await new Promise(resolve => setTimeout(resolve, 500));
+        const remaining = until - Date.now();
+        if (remaining <= 0) break;
+        const waitMs = INSPECT_POLL_BACKOFF_MS[Math.min(attempt++, INSPECT_POLL_BACKOFF_MS.length - 1)]!;
+        await new Promise(resolve => setTimeout(resolve, Math.min(waitMs, remaining)));
       }
     } catch { /* A missing binding, 404 or disconnect cannot establish closure. */ }
     return { ...unknownClosure };

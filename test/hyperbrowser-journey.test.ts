@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { allocate, createHyperbrowserDriver, RouteRefusedError, type HyperbrowserAttempt } from "../src/sdk/index.js";
 import { emptyState, saveState, loadState } from "../src/core/ledger.js";
 import { makePng } from "./fixtures/fake-driver.js";
@@ -90,4 +91,75 @@ test("an ambiguous create retains its reservation for recovery and omits upstrea
   assert.equal((await driver.sweep(pending.locator, {})).status, "unverified");
   await assert.rejects(allocate(request, opts), RouteRefusedError);
   assert.equal(creates, 1);
+});
+
+test("hyperbrowser inspect uses exponential backoff (50->100->200->400->500ms), clamps to 9.5s ceiling, and returns unverified on timeout", async (t) => {
+  await t.test("backoff progression reaches 500ms cap and verifies closure on transition", async (t) => {
+    const start = Date.parse("2026-01-08T15:00:00Z");
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: start });
+    const callTimes: number[] = [];
+    const attempt: HyperbrowserAttempt = {
+      tenant: "fixture-workspace",
+      runId: "fixture-run",
+      async acquire() {},
+      async lookup(reservation) { return { tenant: "fixture-workspace", runId: "fixture-run", reservation, sessionId: id }; },
+      async screenshot() { return { png: makePng(64, 64), width: 64, height: 64, input: { width: 64, height: 64 } }; },
+      handle() { return {}; },
+    };
+    const driver = createHyperbrowserDriver(attempt, {
+      async stop() {},
+      async get() {
+        callTimes.push(Date.now() - start);
+        return { id, status: callTimes.length >= 7 ? "closed" : "active" };
+      },
+    });
+    let result: { status: string } | undefined;
+    const pending = driver.sweep({ tenant: "fixture-workspace", run_id: "fixture-run", reservation: "r_0123456789abcdef", session_id: id }, {})
+      .then((r) => { result = r; });
+    for (const step of [50, 100, 200, 400, 500, 500]) {
+      await setImmediate();
+      assert.equal(result, undefined);
+      t.mock.timers.tick(step);
+    }
+    await setImmediate();
+    await pending;
+    assert.equal(result?.status, "verified");
+    assert.deepEqual(callTimes, [0, 50, 150, 350, 750, 1250, 1750]);
+  });
+
+  await t.test("clamps final sleep to exact 9.5s ceiling with bounded poll count when session never closes", async (t) => {
+    const start = Date.parse("2026-01-08T15:00:00Z");
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: start });
+    const callTimes: number[] = [];
+    const attempt: HyperbrowserAttempt = {
+      tenant: "fixture-workspace",
+      runId: "fixture-run",
+      async acquire() {},
+      async lookup(reservation) { return { tenant: "fixture-workspace", runId: "fixture-run", reservation, sessionId: id }; },
+      async screenshot() { return { png: makePng(64, 64), width: 64, height: 64, input: { width: 64, height: 64 } }; },
+      handle() { return {}; },
+    };
+    const driver = createHyperbrowserDriver(attempt, {
+      async stop() {},
+      async get() {
+        callTimes.push(Date.now() - start);
+        return { id, status: "active" };
+      },
+    });
+    let result: { status: string } | undefined;
+    const pending = driver.sweep({ tenant: "fixture-workspace", run_id: "fixture-run", reservation: "r_0123456789abcdef", session_id: id }, {})
+      .then((r) => { result = r; });
+    const steps = [50, 100, 200, 400, ...Array.from({ length: 17 }, () => 500), 250];
+    for (const step of steps) {
+      await setImmediate();
+      assert.equal(result, undefined);
+      t.mock.timers.tick(step);
+    }
+    await setImmediate();
+    await pending;
+    assert.equal(result?.status, "unverified");
+    assert.equal(Date.now() - start, 9_500);
+    assert.equal(callTimes.at(-1), 9_500);
+    assert.equal(callTimes.length, 23);
+  });
 });

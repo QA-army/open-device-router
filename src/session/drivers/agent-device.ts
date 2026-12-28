@@ -10,6 +10,26 @@ import { androidAvdName, recoverAndroidBoot } from "./android-boot-recovery.js";
 import { localDeviceLockKey, lockLocalDevice, ownsLocalDevice, unlockLocalDevice } from "./local-device-lock.js";
 
 const run = promisify(execFile);
+const SHUTDOWN_TIMEOUT_MS = 60_000;
+const SHUTDOWN_POLL_BACKOFF_MS = [100, 200, 400, 800, 1_600, 2_000] as const;
+
+export async function waitForDeviceShutdown(
+  checkOff: () => Promise<boolean | undefined>,
+  attachable: boolean,
+  timeoutMs = SHUTDOWN_TIMEOUT_MS,
+): Promise<boolean | undefined> {
+  const until = Date.now() + timeoutMs;
+  let off = await checkOff();
+  let attempt = 0;
+  while (off === false || (attachable && off === undefined)) {
+    const remaining = until - Date.now();
+    if (remaining <= 0) break;
+    const waitMs = SHUTDOWN_POLL_BACKOFF_MS[Math.min(attempt++, SHUTDOWN_POLL_BACKOFF_MS.length - 1)]!;
+    await new Promise((r) => setTimeout(r, Math.min(waitMs, remaining)));
+    off = await checkOff();
+  }
+  return off;
+}
 
 // Drives local simulators/emulators and agent-device cloud backends (Limrun, Revyl) through the
 // agent-device Node client, in an in-process daemon this driver owns. agent-device is an optional
@@ -309,11 +329,10 @@ class AgentDeviceDriver implements Driver {
     if (r.closed === false) return { status: "unverified", method: "driver", detail: "daemon shutdown pending" };
     if (this.#bootedByUs && this.#deviceId) {
       // Shutdown is asynchronous on both platforms; give it up to 60 s before calling it unverified.
-      let off = await deviceIsOff(this.#platform, this.#deviceId, this.#localOwner?.model);
-      for (let i = 0; i < 30 && (off === false || (this.#attachable && off === undefined)); i += 1) {
-        await new Promise((r) => setTimeout(r, 2000));
-        off = await deviceIsOff(this.#platform, this.#deviceId, this.#localOwner?.model);
-      }
+      const off = await waitForDeviceShutdown(
+        () => deviceIsOff(this.#platform, this.#deviceId!, this.#localOwner?.model),
+        this.#attachable,
+      );
       if (off === false) return { status: "unverified", method: "driver", detail: "device still booted 60 s after shutdown" };
       if (this.#attachable && off !== true) return { status: "unverified", method: "driver", detail: "device shutdown could not be confirmed" };
     }
