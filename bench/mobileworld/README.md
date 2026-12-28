@@ -30,8 +30,22 @@ runner; it is not yet QA.army's agent through ODR.
 - One task went through setup, scoring and teardown in about 25 seconds with no agent steps.
 - MobileWorld's image has no `socat`, so its ADB relay on port 5556 never listens. A host `adb` wrapper that
   runs the container's own adb through `docker exec`, with `ANDROID_HOME` pointed at it, lets agent-device
-  list the emulator, open Settings, take a screenshot (2.2 s) and tap (1.7 s). agent-device's snapshot helper
-  install still fails through the wrapper, because the APK path is on the host.
+  list the emulator, open Settings, take a screenshot (2.2 s) and tap (1.7 s).
+- In 2 of the first 3 probes, a "Pixel Launcher isn't responding" dialog left by the slow first boot made
+  agent-device refuse the tap. That refusal is correct: it will not tap through a system dialog.
+
+## Popup fix (Dec 28, 2026)
+
+The probe now reads the platform alert before each tap and dismisses it, and retries a tap that a system
+dialog blocked (Back as a last resort). The `adb` wrapper copies host files into the container for
+install and push, so agent-device's helper APK installs too. Two free runs of 20 rounds each:
+
+| Run | Rounds fully OK | Taps OK on first try | Rounds that needed a dialog dismissed | Screenshot median | Tap median |
+| --- | --- | --- | --- | --- | --- |
+| 52289117648 | 20 of 20 | 20 of 20 | 0 | 1.9 s | 2.1 s |
+| 52325239734 | 20 of 20 | 20 of 20 | 1 (round 1, "Pixel Launcher isn't responding", closed with "Close app") | 0.9 s | 1.2 s |
+
+Two runs are a small sample. These numbers are not published results.
 
 ## Known gap
 
