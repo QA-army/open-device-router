@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: ${{ fromJSON(github.event_name == 'pull_request' && '[{"name":"CountriesSwiftUI","repo":"nalexn/clean-architecture-swiftui","project":"CountriesSwiftUI.xcodeproj","scheme":"CountriesSwiftUI","prepare":"","skip_macros":"false"}]' || '[{"name":"SyncUps","repo":"pointfreeco/swift-composable-architecture","project":"Examples/Examples.xcodeproj","scheme":"SyncUps","prepare":"","skip_macros":"true"},{"name":"CountriesSwiftUI","repo":"nalexn/clean-architecture-swiftui","project":"CountriesSwiftUI.xcodeproj","scheme":"CountriesSwiftUI","prepare":"","skip_macros":"false"}]') }}
+        app: ${{ fromJSON(github.event_name == 'pull_request' && '[{"name":"CountriesSwiftUI","repo":"nalexn/clean-architecture-swiftui","project":"CountriesSwiftUI.xcodeproj","scheme":"CountriesSwiftUI","skip_macros":"false"}]' || '[{"name":"SyncUps","repo":"pointfreeco/swift-composable-architecture","project":"Examples/Examples.xcodeproj","scheme":"SyncUps","skip_macros":"true"},{"name":"CountriesSwiftUI","repo":"nalexn/clean-architecture-swiftui","project":"CountriesSwiftUI.xcodeproj","scheme":"CountriesSwiftUI","skip_macros":"false"}]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -41,10 +41,6 @@ jobs:
           repository: ${{ matrix.app.repo }}
           path: app
           persist-credentials: false
-      - name: Prepare
-        if: matrix.app.prepare != ''
-        working-directory: app
-        run: ${{ matrix.app.prepare }}
       - name: Cache Xcode DerivedData for OSS fixture app
         uses: actions/cache@v4
         with:

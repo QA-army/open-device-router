@@ -25,7 +25,6 @@ interface SessionRow {
   endTime?: string | null;
   closeTime?: string | null;
   sessionLengthSeconds?: number;
-  queueTimeSeconds?: number;
   device?: string;
   osVersion?: string;
   platform?: string;

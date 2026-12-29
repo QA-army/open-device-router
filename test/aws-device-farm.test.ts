@@ -114,18 +114,17 @@ function fakeApi(): Fake {
   return fake;
 }
 
-function moduleFor(fake: Fake, extra: { controls?: boolean; now?: () => number } = {}): DriverModule {
+function moduleFor(fake: Fake): DriverModule {
   return {
     create: () =>
       createAwsDeviceFarmDriver({
         api: fake.api,
         env: CREDS,
         sleep: async () => {},
-        ...(extra.now ? { now: extra.now } : {}),
         putFile: async (url) => {
           fake.calls.push(`put:${url.includes(SECRET) ? "secret-url" : "url"}`);
         },
-        ...(extra.controls === false ? {} : { controls: () => controls() }),
+        controls: () => controls(),
       }),
     sweep: (locator, env) => sweepDeviceFarm(locator, env, fake.api),
   };

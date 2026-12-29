@@ -150,8 +150,7 @@ function mockCloudVendor(kind: CloudKind) {
   return { cloud, sessions, calls };
 }
 
-function mockLocalChromium(home: string, runId: string, attemptId: string) {
-  const open = new Set<string>();
+function mockLocalChromium(home: string, runId: string, attemptId: string, open = new Set<string>()) {
   const attempt: LocalChromiumAttempt = {
     home,
     runId,
@@ -179,27 +178,6 @@ function mockLocalChromium(home: string, runId: string, attemptId: string) {
 function setupHarness(kind: AllProviderKind, home: string, runId: string) {
   if (kind === "local-chromium") {
     const open = new Set<string>();
-    const makeAttempt = (attemptHome: string, reqRunId: string, attemptId: string): LocalChromiumAttempt => ({
-      home: attemptHome,
-      runId: reqRunId,
-      attemptId,
-      async start(reservation) {
-        open.add(reservation);
-      },
-      async alive(reservation) {
-        return open.has(reservation);
-      },
-      async stop(reservation) {
-        open.delete(reservation);
-        return true;
-      },
-      async absent(reservation) {
-        return !open.has(reservation);
-      },
-      endpoint(reservation) {
-        return `ws://127.0.0.1:9222/devtools/browser/${reservation}`;
-      },
-    });
     return {
       providerKind: kind,
       openCount: () => open.size,
@@ -212,7 +190,7 @@ function setupHarness(kind: AllProviderKind, home: string, runId: string) {
         odrBrowserProvider({
           localChromium: (req) => {
             const attId = req.attemptId ?? req.runId;
-            return makeAttempt(join(home, attId), req.runId, attId);
+            return mockLocalChromium(join(home, attId), req.runId, attId, open).attempt;
           },
           ...extra,
         }),

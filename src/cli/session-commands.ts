@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -6,11 +6,11 @@ import { loadState, odrHome, withLock } from "../core/ledger.js";
 import type { RouteRequest, SpendPolicy } from "../core/router.js";
 import { BUILD_FORMATS, INPUTS, KEYS, type BuildFormat, type DeviceKind, type Input, type Key, type Platform, type Provider } from "../core/types.js";
 import { allocate, RouteRefusedError, SessionError, sweep } from "../session/session.js";
-import { credentialStatus } from "../onboarding/catalog.js";
+import { credentialStatus, envNames } from "../onboarding/catalog.js";
 import { reconcile } from "../session/reconcile.js";
 import { serveSession } from "../session/serve.js";
 import type { BuildSource } from "../session/types.js";
-import { envNames, keySteps } from "./keys.js";
+import { keySteps } from "./keys.js";
 
 function fail(message: string, code = 1): never {
   console.error(`odr: ${message}`);
@@ -243,7 +243,6 @@ export async function cmdDoctor(providers: Provider[]): Promise<void> {
   const has = async (m: string) => import(m as string).then(() => true, () => false);
   out.push(`agent-device: ${(await has("agent-device")) ? "installed" : "not installed (npm i agent-device) - needed for local, GitHub runners, Limrun, Revyl"}`);
   out.push(`@midscene/core: ${(await has("@midscene/core/device")) ? "installed" : "not installed (optional, for midsceneInterface)"}`);
-  const { execFile } = await import("node:child_process");
   const which = (bin: string, args: string[]) => new Promise<boolean>((r) => execFile(bin, args, (e) => r(!e)));
   out.push(`aws CLI: ${(await which("aws", ["--version"])) ? "found" : "not found (needed for AWS Device Farm; credential chain, no keys stored)"}`);
   out.push(`appetize CLI: ${(await which(process.env.ODR_APPETIZE_CLI ?? "appetize", ["--version"])) ? "found" : "not found (npm i -g @appetize/cli)"}`);

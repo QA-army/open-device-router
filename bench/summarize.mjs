@@ -139,6 +139,14 @@ lines.push("");
 lines.push("Method, definitions and limits: [METHODOLOGY.md](METHODOLOGY.md). Raw data: [results/](results/).");
 lines.push("");
 
+const sessionGroups = new Map();
+for (const r of sessions) {
+  const dev = r.samples.find((s) => s.device?.os_version)?.device ?? r.samples.find((s) => s.device)?.device;
+  const key = [r.provider, r.platform, dev ? `${dev.model ?? "?"}, ${dev.os_version ?? "?"}` : "n/a", r.environment.runner_label].join("|");
+  if (!sessionGroups.has(key)) sessionGroups.set(key, { runs: [], dev });
+  sessionGroups.get(key).runs.push(r);
+}
+
 if (sessions.length > 0) {
   lines.push("## Sessions: Run to first frame");
   lines.push("");
@@ -148,16 +156,9 @@ if (sessions.length > 0) {
   lines.push("");
   lines.push("| Provider | Platform | Device | Runs | Samples | OK + closed | Run to first frame | Allocate | Install | Launch | First frame | Teardown | Dropped | Screenshot misses | Tap changed frame | Last run |");
   lines.push("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
-  const groups = new Map();
-  for (const r of sessions) {
-    const dev = r.samples.find((s) => s.device?.os_version)?.device ?? r.samples.find((s) => s.device)?.device;
-    const key = [r.provider, r.platform, dev ? `${dev.model ?? "?"}, ${dev.os_version ?? "?"}` : "n/a", r.environment.runner_label].join("|");
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(r);
-  }
   const zeroRowNotes = [];
-  for (const key of [...groups.keys()].sort()) {
-    const runs = groups.get(key);
+  for (const key of [...sessionGroups.keys()].sort()) {
+    const { runs } = sessionGroups.get(key);
     const [provider, platform, device] = key.split("|");
     const all = runs.flatMap((r) => r.samples);
     const good = all.filter((s) => s.outcome === "ok" && s.closure === "verified");
@@ -202,6 +203,12 @@ const ci = simbench.filter((r) => r.tier === "ci-verified");
 const self = simbench.filter((r) => r.tier === "self-reported");
 const raw = (r) => `[json](${r.rel.split("\\").join("/")})`;
 const targetOf = (r) => (r.platform === "ios" ? `${r.target.device_type}, iOS ${r.target.runtime_version}` : `${r.target.system_image ?? r.target.avd}`);
+const ciGroups = new Map();
+for (const r of ci) {
+  const key = [r.environment.runner_label, r.platform, targetOf(r)].join("|");
+  if (!ciGroups.has(key)) ciGroups.set(key, []);
+  ciGroups.get(key).push(r);
+}
 if (ci.length > 0) {
   lines.push("## SimBench: GitHub-hosted runners (CI-verified)");
   lines.push("");
@@ -211,14 +218,8 @@ if (ci.length > 0) {
   lines.push("");
   lines.push("| Runner | Platform | Target | Runs | Cold OK | Cold run to first frame | Boot | Warm run to first frame | Tap to change | Parallel (max N) | Est. cost per cold session | Last run |");
   lines.push("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
-  const groups = new Map();
-  for (const r of ci) {
-    const key = [r.environment.runner_label, r.platform, targetOf(r)].join("|");
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(r);
-  }
-  for (const key of [...groups.keys()].sort()) {
-    const runs = groups.get(key);
+  for (const key of [...ciGroups.keys()].sort()) {
+    const runs = ciGroups.get(key);
     const [runner, platform, target] = key.split("|");
     const all = runs.flatMap((r) => r.samples);
     const pooled = simbenchSummary(all);
@@ -337,12 +338,7 @@ function addRow(provider, row) {
 }
 {
   // SimBench, CI-verified: pooled per runner + target.
-  const g = new Map();
-  for (const r of ci) {
-    const k = [r.environment.runner_label, r.platform, targetOf(r)].join("|");
-    if (!g.has(k)) g.set(k, []);
-    g.get(k).push(r);
-  }
+  const g = ciGroups;
   for (const k of [...g.keys()].sort()) {
     const runs = g.get(k);
     const [runner, platform, target] = k.split("|");
@@ -385,13 +381,7 @@ function addRow(provider, row) {
   }
   // Sessions through the SDK (allocate to first frame, verified closure), pooled per provider + platform.
   // Same device key as the RESULTS.md sessions table, so each row describes one device.
-  const gs = new Map();
-  for (const r of sessions) {
-    const d = r.samples.find((s) => s.device?.os_version)?.device ?? r.samples.find((s) => s.device)?.device;
-    const k = [r.provider, r.platform, d ? `${d.model ?? "?"}, ${d.os_version ?? "?"}` : "n/a", r.environment.runner_label].join("|");
-    if (!gs.has(k)) gs.set(k, { runs: [], dev: d });
-    gs.get(k).runs.push(r);
-  }
+  const gs = sessionGroups;
   for (const k of [...gs.keys()].sort()) {
     const { runs, dev } = gs.get(k);
     const [provider, platform, , runner] = k.split("|");
@@ -523,12 +513,6 @@ if (results.length > 0) {
   }
 }
 if (ci.length > 0) {
-  const ciGroups = new Map();
-  for (const r of ci) {
-    const k = [r.environment.runner_label, r.platform, targetOf(r)].join("|");
-    if (!ciGroups.has(k)) ciGroups.set(k, []);
-    ciGroups.get(k).push(r);
-  }
   block.push(
     "",
     "### SimBench: CI-verified",

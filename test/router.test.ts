@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { costInUnits, emptyState, loadState, remainingFor, saveState, type State } from "../src/core/ledger.js";
-import { route } from "../src/core/router.js";
+import { osMatches, route } from "../src/core/router.js";
 import { findProvider, loadRegistry } from "../src/registry/load.js";
 
 const { providers } = loadRegistry();
@@ -185,8 +185,7 @@ test("state round-trips through disk and stores no secrets", () => {
   assert.deepEqual(Object.keys(loadState(home).connections.revyl!), ["connected_at"]);
 });
 
-test("OS ranges and prefixes match profile versions", async () => {
-  const { osMatches } = await import("../src/core/router.js");
+test("OS ranges and prefixes match profile versions", () => {
   assert.ok(osMatches("18.2", "18"));
   assert.ok(osMatches("18.2", ">=17"));
   assert.ok(!osMatches("16.4", ">=17"));

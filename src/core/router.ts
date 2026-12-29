@@ -231,7 +231,6 @@ function evaluate(
   const drives = req.require_control || (req.needs?.length ?? 0) > 0 || req.keys?.length || req.build_format || req.model || req.os;
   if (drives) {
     const c = p.control;
-    if (!c) return skip("no_session_driver");
     if (c.screenshot !== "whole_session" && c.driver !== "local-chromium") return skip("screenshot_not_guaranteed");
     const missing = (req.needs ?? []).filter((n) => !c.inputs.includes(n));
     if (req.build_format && !missing.includes("install") && !c.inputs.includes("install")) missing.push("install");
