@@ -120,6 +120,7 @@ function updateReservation(home: string, id: string, patch: (r: Reservation, s: 
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const FIRST_FRAME_POLL_BACKOFF_MS = [150, 300, 600, 1_000] as const;
 
 /** A device session. Every input goes through the provider's own control path. */
 export class OdrSession {
@@ -562,6 +563,7 @@ export async function allocate(request: RouteRequest, opts: AllocateOptions = {}
     const tf = Date.now();
     const deadline = tf + (opts.firstFrameTimeoutMs ?? 180_000);
     let lastError = "no usable frame";
+    let attempt = 0;
     for (;;) {
       if (opts.signal?.aborted) throw new SessionError("cancelled", "aborted by caller");
       try {
@@ -572,8 +574,10 @@ export async function allocate(request: RouteRequest, opts: AllocateOptions = {}
       } catch (error) {
         lastError = (error as Error).message;
       }
-      if (Date.now() > deadline) throw new SessionError("first_frame_timeout", `no usable screenshot: ${lastError}`);
-      await sleep(1_000);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new SessionError("first_frame_timeout", `no usable screenshot: ${lastError}`);
+      const waitMs = FIRST_FRAME_POLL_BACKOFF_MS[Math.min(attempt++, FIRST_FRAME_POLL_BACKOFF_MS.length - 1)]!;
+      await sleep(Math.min(waitMs, remaining));
     }
     receipt.timings_ms.first_frame = Date.now() - tf;
     receipt.timings_ms.run_to_first_frame = Date.now() - t0;

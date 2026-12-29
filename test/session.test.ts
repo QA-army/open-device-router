@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import { promisify } from "node:util";
 import Ajv2020 from "ajv/dist/2020.js";
 import { loadState, saveState, emptyState } from "../src/core/ledger.js";
@@ -232,4 +233,142 @@ test("frameProblem explains why a frame is not usable", () => {
   assert.equal(frameProblem(makePng(64, 128)), undefined);
   assert.match(frameProblem(makePng(64, 128, true)) ?? "", /^flat colour/);
   assert.match(frameProblem(Buffer.from("not a png")) ?? "", /^undecodable/);
+});
+
+test("first-frame readiness uses exponential backoff (150->300->600->1000ms), clamps to deadline, and fails on timeout", async (t) => {
+  await t.test("backoff progression and steady-state 1000ms cap", async (t) => {
+    const start = Date.parse("2026-01-08T15:00:00Z");
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: start });
+    const h = home();
+    const callTimes: number[] = [];
+    const base = fakeDriver({ calls: [], released: 0 }).create();
+    const driver = {
+      ...base,
+      async screenshot() {
+        callTimes.push(Date.now() - start);
+        const usable = callTimes.length >= 6;
+        return { png: makePng(40, 80, !usable), width: 40, height: 80, input: { width: 20, height: 40 } };
+      },
+    };
+    let settled = false;
+    const pending = allocate(
+      { platform: "ios", minutes: 5 },
+      { home: h, providers, drivers: { "agent-device": { create: () => driver, sweep: async () => ({ status: "verified", method: "driver" }) } }, handleSignals: false, heartbeatMs: 60_000, firstFrameTimeoutMs: 10_000 },
+    ).then((s) => { settled = true; return s; });
+    for (const step of [150, 300, 600, 1000, 1000]) {
+      await setImmediate();
+      assert.equal(settled, false);
+      t.mock.timers.tick(step);
+    }
+    await setImmediate();
+    const session = await pending;
+    assert.deepEqual(callTimes, [0, 150, 450, 1050, 2050, 3050]);
+    await session.release();
+  });
+
+  await t.test("final sleep clamps to firstFrameTimeoutMs without overshooting and throws first_frame_timeout", async (t) => {
+    const start = Date.parse("2026-01-08T15:00:00Z");
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: start });
+    const h = home();
+    const callTimes: number[] = [];
+    const base = fakeDriver({ calls: [], released: 0 }).create();
+    const driver = {
+      ...base,
+      async screenshot() {
+        callTimes.push(Date.now() - start);
+        return { png: makePng(40, 80, true), width: 40, height: 80, input: { width: 20, height: 40 } };
+      },
+    };
+    let caught: unknown;
+    const pending = allocate(
+      { platform: "ios", minutes: 5 },
+      { home: h, providers, drivers: { "agent-device": { create: () => driver, sweep: async () => ({ status: "verified", method: "driver" }) } }, handleSignals: false, heartbeatMs: 60_000, firstFrameTimeoutMs: 1_500 },
+    ).catch((e) => { caught = e; });
+    // Expected sleeps: 150 (150), 300 (450), 600 (1050), clamped 450 (1500) -> timeout.
+    for (const step of [150, 300, 600, 450]) {
+      await setImmediate();
+      assert.equal(caught, undefined);
+      t.mock.timers.tick(step);
+    }
+    await setImmediate();
+    await pending;
+    assert.ok(caught instanceof SessionError);
+    assert.equal(caught.code, "first_frame_timeout");
+    assert.deepEqual(callTimes, [0, 150, 450, 1050, 1500]);
+    assert.equal(Date.now() - start, 1500);
+  });
+});
+
+test("agent-device waitForDeviceShutdown uses exponential backoff (100->200->400->800->1600->2000ms), clamps to 60s, and enforces timeout", async (t) => {
+  const { waitForDeviceShutdown } = await import("../src/session/drivers/agent-device.js");
+
+  await t.test("backoff progression reaches 2000ms cap and stops as soon as device is off", async (t) => {
+    const start = Date.parse("2026-01-08T15:00:00Z");
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: start });
+    const callTimes: number[] = [];
+    let result: boolean | undefined;
+    const pending = waitForDeviceShutdown(async () => {
+      callTimes.push(Date.now() - start);
+      return callTimes.length >= 8;
+    }, false).then((r) => { result = r; });
+    for (const step of [100, 200, 400, 800, 1600, 2000, 2000]) {
+      await setImmediate();
+      assert.equal(result, undefined);
+      t.mock.timers.tick(step);
+    }
+    await setImmediate();
+    await pending;
+    assert.equal(result, true);
+    assert.deepEqual(callTimes, [0, 100, 300, 700, 1500, 3100, 5100, 7100]);
+  });
+
+  await t.test("clamps final sleep to exact 60s ceiling with bounded polls when device never shuts down", async (t) => {
+    const start = Date.parse("2026-01-08T15:00:00Z");
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: start });
+    const callTimes: number[] = [];
+    let settled = false;
+    let result: boolean | undefined;
+    const pending = waitForDeviceShutdown(async () => {
+      callTimes.push(Date.now() - start);
+      return false;
+    }, false).then((r) => { settled = true; result = r; });
+    // 100+200+400+800+1600 = 3100; 28 * 2000 = 56000 (total 59100); final clamped sleep = 900 (total 60000).
+    const steps = [100, 200, 400, 800, 1600, ...Array.from({ length: 28 }, () => 2000), 900];
+    for (const step of steps) {
+      await setImmediate();
+      assert.equal(settled, false);
+      t.mock.timers.tick(step);
+    }
+    await setImmediate();
+    await pending;
+    assert.equal(settled, true);
+    assert.equal(result, false);
+    assert.equal(Date.now() - start, 60_000);
+    assert.equal(callTimes.at(-1), 60_000);
+    assert.equal(callTimes.length, 35);
+  });
+
+  await t.test("attachable keeps polling on undefined until timeout, while non-attachable exits immediately", async (t) => {
+    const start = Date.parse("2026-01-08T15:00:00Z");
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: start });
+    let nonAttachCalls = 0;
+    const nonAttach = await waitForDeviceShutdown(async () => { nonAttachCalls++; return undefined; }, false, 500);
+    assert.equal(nonAttach, undefined);
+    assert.equal(nonAttachCalls, 1);
+
+    const attachTimes: number[] = [];
+    let done = false;
+    const pending = waitForDeviceShutdown(async () => {
+      attachTimes.push(Date.now() - start);
+      return undefined;
+    }, true, 450).then((r) => { done = true; return r; });
+    for (const step of [100, 200, 150]) {
+      await setImmediate();
+      assert.equal(done, false);
+      t.mock.timers.tick(step);
+    }
+    await setImmediate();
+    assert.equal(await pending, undefined);
+    assert.deepEqual(attachTimes, [0, 100, 300, 450]);
+  });
 });

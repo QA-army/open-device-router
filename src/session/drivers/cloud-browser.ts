@@ -47,16 +47,23 @@ const vendorId = /^[A-Za-z0-9_-]{6,128}$/;
 const SWEEP_CONCURRENCY = 8;
 const KERNEL_DETAIL_CONCURRENCY = 8;
 const KERNEL_MAX_PAGES = 20;
+const SETTLE_TIMEOUT_MS = 9_500;
+const SETTLE_POLL_BACKOFF_MS = [50, 100, 200, 400, 500] as const;
 const unverified = (detail = "Provider closure unconfirmed."): ClosureResult => ({ status: "unverified", method: "provider_api", detail });
 
 async function settled(cloud: BrowserCloud, id: string): Promise<ClosureResult> {
-  for (let poll = 0; poll < 20; poll++) {
+  const until = Date.now() + SETTLE_TIMEOUT_MS;
+  let attempt = 0;
+  for (;;) {
     try {
       const state = await cloud.state(id);
       if (state === "closed") return { status: "verified", method: "provider_api" };
       if (state === "unknown") break;
     } catch { break; }
-    if (poll < 19) await new Promise((resolve) => setTimeout(resolve, 500));
+    const remaining = until - Date.now();
+    if (remaining <= 0) break;
+    const waitMs = SETTLE_POLL_BACKOFF_MS[Math.min(attempt++, SETTLE_POLL_BACKOFF_MS.length - 1)]!;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(waitMs, remaining)));
   }
   return unverified();
 }
