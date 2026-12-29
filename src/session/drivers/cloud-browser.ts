@@ -71,9 +71,11 @@ export function createCloudBrowserDriver(cloud: BrowserCloud, options: CloudBrow
       let creating: Promise<CloudBrowserSession> | undefined;
       let createPending = false;
       let released = false;
+      let releaseTimedOut = false;
       return {
         name: cloud.provider,
         async allocate(ctx) {
+          if (released) throw new Error("Browser allocation cancelled.");
           if (ctx.tenant !== tenant || ctx.run_id !== runId || !reservationId.test(ctx.reservation) ||
               !Number.isSafeInteger(ctx.minutes) || ctx.minutes < 1 || ctx.minutes > 720) {
             throw new Error("Browser lease does not match the attempt or timeout.");
@@ -81,6 +83,7 @@ export function createCloudBrowserDriver(cloud: BrowserCloud, options: CloudBrow
           reservation = ctx.reservation;
           // The locator precedes create so a crash still leaves a sweepable trail.
           ctx.onLocator({ tenant, run_id: runId, reservation });
+          if (released) throw new Error("Browser allocation cancelled.");
           let created: CloudBrowserSession;
           createPending = true;
           creating = cloud.create({ tenant, runId, reservation, timeoutMinutes: ctx.minutes }, ctx.signal);
@@ -91,10 +94,21 @@ export function createCloudBrowserDriver(cloud: BrowserCloud, options: CloudBrow
           } finally {
             createPending = false;
           }
+          if (released) {
+            if (vendorId.test(created.id)) {
+              session = created;
+              ctx.onLocator({ tenant, run_id: runId, reservation, session_id: created.id });
+              if (releaseTimedOut) {
+                await cloud.stop(created.id).catch(() => {});
+              }
+            }
+            throw new Error("Browser allocation cancelled.");
+          }
           if (!vendorId.test(created.id) || !/^wss?:\/\//.test(created.cdpEndpoint)) throw new Error("Browser allocation returned an invalid session.");
           session = created;
           ctx.onLocator({ tenant, run_id: runId, reservation, session_id: created.id });
           if (await cloud.state(created.id).catch(() => "unknown") !== "active") throw new Error("Browser allocation unconfirmed.");
+          if (released) throw new Error("Browser allocation cancelled.");
           if (created.liveViewUrl) options.onLiveView?.(created.liveViewUrl);
           return { device: { provider: cloud.provider, platform: "web", kind: "browser", device_id: created.id, confirmed_by: "provider_api" }, phases: {} };
         },
@@ -107,7 +121,7 @@ export function createCloudBrowserDriver(cloud: BrowserCloud, options: CloudBrow
           return { png, ...size, input: size };
         },
         async heartbeat() {
-          if (!session || await cloud.state(session.id).catch(() => "unknown") !== "active") throw new Error("Browser heartbeat unconfirmed.");
+          if (released || !session || await cloud.state(session.id).catch(() => "unknown") !== "active") throw new Error("Browser heartbeat unconfirmed.");
         },
         handle() {
           if (released || !session) return {};
@@ -120,6 +134,7 @@ export function createCloudBrowserDriver(cloud: BrowserCloud, options: CloudBrow
             try {
               const created = await Promise.race([creating, new Promise<undefined>((r) => setTimeout(() => r(undefined), 2000))]);
               if (created && vendorId.test(created.id)) session = created;
+              else releaseTimedOut = true;
             } catch { /* Create failed or was aborted; verifyClosed still checks via sweepFor. */ }
           }
           if (!session) return;
@@ -428,26 +443,30 @@ export function browserbaseCloud(
     },
     async openFor(input) {
       const want = metadata(input);
-      const response = await call(`${base}/v1/sessions?status=RUNNING`, { headers });
-      const rows = (await json(response)) as unknown;
-      if (!Array.isArray(rows)) throw new Error("Browserbase list response is not an array.");
-      const ids: string[] = [];
-      for (const entry of rows) {
-        const row = entry as { id?: unknown; userMetadata?: unknown };
-        const id = typeof row?.id === "string" ? row.id : "";
-        if (!id) continue;
-        const meta = row.userMetadata;
-        if (!meta || typeof meta !== "object") continue;
-        const record = meta as Record<string, unknown>;
-        if (
-          record.odr_tenant === want.odr_tenant &&
-          record.odr_run === want.odr_run &&
-          record.odr_reservation === want.odr_reservation
-        ) {
-          ids.push(id);
+      const ids = new Set<string>();
+      for (const status of ["RUNNING", "PENDING"] as const) {
+        const response = await call(`${base}/v1/sessions?status=${status}`, { headers });
+        const rows = (await json(response)) as unknown;
+        if (!Array.isArray(rows)) throw new Error("Browserbase list response is not an array.");
+        for (const entry of rows) {
+          const row = entry as { id?: unknown; userMetadata?: unknown };
+          const id = typeof row?.id === "string" ? row.id : "";
+          if (!id) continue;
+          const meta = row.userMetadata;
+          if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
+            throw new Error("Browserbase session record lacks userMetadata for reservation verification.");
+          }
+          const record = meta as Record<string, unknown>;
+          if (
+            record.odr_tenant === want.odr_tenant &&
+            record.odr_run === want.odr_run &&
+            record.odr_reservation === want.odr_reservation
+          ) {
+            ids.add(id);
+          }
         }
       }
-      return ids;
+      return [...ids];
     },
   };
 }

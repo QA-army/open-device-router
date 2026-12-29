@@ -520,10 +520,17 @@ export async function allocate(request: RouteRequest, opts: AllocateOptions = {}
     if (allocated.phases.launch_ms !== undefined) receipt.timings_ms.launch = allocated.phases.launch_ms;
     session.device = allocated.device;
     receipt.device = allocated.device;
-    if (opts.localAgentDeviceSession && opts.signal?.aborted) throw new SessionError("cancelled", "aborted by caller");
+    if (opts.signal?.aborted || session.released) throw new SessionError("cancelled", "aborted by caller");
+    let activated = false;
     updateReservation(home, id, (r) => {
-      r.status = "active";
+      if (r.status === "reserved") {
+        r.status = "active";
+        activated = true;
+      }
     });
+    if (!activated || opts.signal?.aborted || session.released) {
+      throw new SessionError("cancelled", "aborted by caller");
+    }
 
     let appId = allocated.launched_app ?? opts.build?.app_id;
     if (opts.build && control.install === "after_allocation") {
@@ -545,7 +552,9 @@ export async function allocate(request: RouteRequest, opts: AllocateOptions = {}
     // readiness over the driver's private control/status path without opening a
     // disposable CDP WebSocket to capture an about:blank first frame.
     if (control.driver === "local-chromium" || HOSTED_BROWSER_DRIVERS.has(control.driver)) {
+      if (opts.signal?.aborted || session.released) throw new SessionError("cancelled", "aborted by caller");
       await driver.heartbeat();
+      if (opts.signal?.aborted || session.released) throw new SessionError("cancelled", "aborted by caller");
       session._startHeartbeat();
       return session;
     }
@@ -568,7 +577,7 @@ export async function allocate(request: RouteRequest, opts: AllocateOptions = {}
     }
     receipt.timings_ms.first_frame = Date.now() - tf;
     receipt.timings_ms.run_to_first_frame = Date.now() - t0;
-    if (opts.localAgentDeviceSession && opts.signal?.aborted) throw new SessionError("cancelled", "aborted by caller");
+    if (opts.signal?.aborted || session.released) throw new SessionError("cancelled", "aborted by caller");
     session._startHeartbeat();
     log(`odr: ${provider.id} ${allocated.device.model ?? profile.model} ready in ${receipt.timings_ms.run_to_first_frame} ms`);
     return session;

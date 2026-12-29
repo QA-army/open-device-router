@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
-import { costInUnits, loadState, odrHome, remainingFor, saveState, type Connection } from "../core/ledger.js";
+import { costInUnits, loadState, odrHome, remainingFor, withLock, type Connection } from "../core/ledger.js";
 import { credentialStatus, requiredEnvNames } from "../onboarding/catalog.js";
 import { route, TYPE_ORDER } from "../core/router.js";
 import { isSurface, SURFACES, type Allowance, type Provider, type Surface } from "../core/types.js";
@@ -221,21 +221,28 @@ function cmdConnect(argv: string[]): void {
     if (!(cap >= 0)) fail("--max-usd-month must be 0 or more");
     connection.max_usd_month = cap;
   }
-  const state = loadState();
-  const previous = state.connections[p.id];
-  // Keep the original date so a one-time allowance does not look new again.
-  if (previous) connection.connected_at = previous.connected_at;
-  state.connections[p.id] = connection;
-  saveState(state);
+  withLock(odrHome(), (state) => {
+    const previous = state.connections[p.id];
+    // Keep the original date and failed-reconcile marker so a one-time allowance or invalidated balance is not reset.
+    if (previous) {
+      connection.connected_at = previous.connected_at;
+      if (previous.reconciliation_failed_at !== undefined) {
+        connection.reconciliation_failed_at = previous.reconciliation_failed_at;
+      }
+    }
+    state.connections[p.id] = connection;
+  });
   console.log(`${p.id} connected. No credential was stored. Run \`odr status\`.`);
 }
 
 function cmdDisconnect(argv: string[]): void {
   const p = need(loadValid(), argv[0]);
-  const state = loadState();
-  if (!state.connections[p.id]) fail(`${p.id} is not connected`);
-  delete state.connections[p.id];
-  saveState(state);
+  const disconnected = withLock(odrHome(), (state) => {
+    if (!state.connections[p.id]) return false;
+    delete state.connections[p.id];
+    return true;
+  });
+  if (!disconnected) fail(`${p.id} is not connected`);
   console.log(`${p.id} disconnected. Usage history kept.`);
 }
 
@@ -322,29 +329,34 @@ function cmdRecord(argv: string[]): void {
   const p = need(providers, positionals[0]);
   const surface = surfaceArg(values.surface);
   const minutes = minutesArg(values.minutes);
-  const state = loadState();
-  if (!state.connections[p.id]) fail(`${p.id} is not connected`);
-  // Debit the allowance the router would pick for this provider alone.
-  const decision = route({ surface, minutes }, [p], state);
-  let index = decision.chosen?.allowance;
-  if (index === undefined) {
-    // Over the estimate: still record against the first allowance that can be metered, so the ledger shows it.
-    index = p.allowances.findIndex((a) => a.type !== "unverified" && costInUnits(a, surface, minutes) !== undefined);
-    if (index === -1) fail(`${p.id} has no allowance that can be metered for ${surface}`);
-    console.error(`odr: warning: this session exceeds the estimated free capacity left on ${p.id}`);
-  }
-  const amount = costInUnits(p.allowances[index]!, surface, minutes)!;
-  state.usage.push({
-    provider: p.id,
-    allowance: index,
-    amount,
-    minutes,
-    surface,
-    at: new Date().toISOString(),
-    ...(values.note ? { note: values.note } : {}),
+  const outcome = withLock(odrHome(), (state) => {
+    if (!state.connections[p.id]) return { ok: false, error: `${p.id} is not connected` } as const;
+    // Debit the allowance the router would pick for this provider alone.
+    const decision = route({ surface, minutes }, [p], state);
+    let index = decision.chosen?.allowance;
+    let exceeded = false;
+    if (index === undefined) {
+      // Over the estimate: still record against the first allowance that can be metered, so the ledger shows it.
+      index = p.allowances.findIndex((a) => a.type !== "unverified" && costInUnits(a, surface, minutes) !== undefined);
+      if (index === -1) return { ok: false, error: `${p.id} has no allowance that can be metered for ${surface}` } as const;
+      exceeded = true;
+    }
+    const allowance = p.allowances[index]!;
+    const amount = costInUnits(allowance, surface, minutes)!;
+    state.usage.push({
+      provider: p.id,
+      allowance: index,
+      amount,
+      minutes,
+      surface,
+      at: new Date().toISOString(),
+      ...(values.note ? { note: values.note } : {}),
+    });
+    return { ok: true, amount, unit: allowance.unit, exceeded } as const;
   });
-  saveState(state);
-  console.log(`Recorded ${minutes} min on ${p.id} (${amount} ${p.allowances[index]!.unit}).`);
+  if (!outcome.ok) fail(outcome.error);
+  if (outcome.exceeded) console.error(`odr: warning: this session exceeds the estimated free capacity left on ${p.id}`);
+  console.log(`Recorded ${minutes} min on ${p.id} (${outcome.amount} ${outcome.unit}).`);
 }
 
 async function cmdFreeTiers(argv: string[]): Promise<void> {

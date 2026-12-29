@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { loadState, saveState } from "../core/ledger.js";
+import { loadState, odrHome, withLock } from "../core/ledger.js";
 import type { Provider } from "../core/types.js";
 import {
   catalogCapacitySummary,
@@ -59,11 +59,11 @@ function entryText(e: OnboardingEntry, index: number, total: number): string {
 }
 
 function recordConnection(id: string): ReturnType<typeof loadState> {
-  const state = loadState();
-  const previous = state.connections[id];
-  state.connections[id] = previous ? { ...previous } : { connected_at: new Date().toISOString() };
-  saveState(state);
-  return state;
+  return withLock(odrHome(), (state) => {
+    const previous = state.connections[id];
+    state.connections[id] = previous ? { ...previous } : { connected_at: new Date().toISOString() };
+    return structuredClone(state);
+  });
 }
 
 export function cmdOnboard(argv: string[], providers: Provider[]): void {
