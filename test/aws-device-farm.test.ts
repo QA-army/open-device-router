@@ -3,11 +3,12 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import { emptyState, loadState, saveState } from "../src/core/ledger.js";
 import { loadRegistry } from "../src/registry/load.js";
 import { allocate, sweep, RouteRefusedError, SessionError } from "../src/session/session.js";
 import { createDeviceFarmCli, meteredDeviceMinutes, type DeviceFarmApi, type RemoteSession } from "../src/session/drivers/aws-device-farm-api.js";
-import { createAwsDeviceFarmDriver, sweepDeviceFarm, type DeviceControls } from "../src/session/drivers/aws-device-farm.js";
+import { createAwsDeviceFarmDriver, POLL_DEADLINE_MS, sweepDeviceFarm, type DeviceControls } from "../src/session/drivers/aws-device-farm.js";
 import { reconcile } from "../src/session/reconcile.js";
 import type { DriverModule } from "../src/session/types.js";
 import { makePng } from "./fixtures/fake-driver.js";
@@ -422,4 +423,128 @@ test("Device Farm sweeper stops only an owned pending session found by its reser
   const nameless = await sweepDeviceFarm({ project_arn: project, session_pending: true }, CREDS, fake.api);
   assert.equal(nameless.status, "unverified");
   assert.deepEqual(stopped, [mine]);
+});
+
+function allocateCtx() {
+  return {
+    reservation: "r_poll",
+    request: { surface: "android-real" as const, minutes: 5 },
+    provider: aws,
+    control: aws.control!,
+    profile: aws.profiles![1]!,
+    minutes: 5,
+    tenant: "t",
+    run_id: "run",
+    env: CREDS,
+    log: () => {},
+    onLocator: () => {},
+  };
+}
+
+test("Device Farm session poll uses exponential backoff (250->500->1000->2000->2500ms), clamps to the 10 min deadline, and fails closed", async (t) => {
+  await t.test("backoff progression reaches the 2500ms cap and stops as soon as the session is RUNNING", async (t) => {
+    const start = Date.parse("2026-01-08T15:00:00Z");
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: start });
+    const fake = fakeApi();
+    const callTimes: number[] = [];
+    fake.api.getRemoteAccessSession = async () => {
+      callTimes.push(Date.now() - start);
+      fake.calls.push("getSession");
+      const ready = callTimes.length >= 6;
+      return { remoteAccessSession: { arn: "session-1", status: ready ? "RUNNING" : "PENDING", device: fake.devices[0] } };
+    };
+    const driver = createAwsDeviceFarmDriver({ api: fake.api, env: CREDS, controls: () => controls() });
+    let settled = false;
+    const pending = driver.allocate(allocateCtx()).then((allocated) => { settled = true; return allocated; });
+    for (const step of [250, 500, 1000, 2000, 2500]) {
+      await setImmediate();
+      assert.equal(settled, false);
+      t.mock.timers.tick(step);
+    }
+    await setImmediate();
+    const allocated = await pending;
+    assert.equal(allocated.device.confirmed_by, "provider_api");
+    assert.deepEqual(callTimes.slice(0, 6), [0, 250, 750, 1750, 3750, 6250]);
+  });
+
+  await t.test("clamps the final sleep to the exact 10 min deadline with bounded polls when the session never starts", async (t) => {
+    const start = Date.parse("2026-01-08T15:00:00Z");
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: start });
+    const fake = fakeApi();
+    fake.status = "PENDING";
+    const callTimes: number[] = [];
+    fake.api.getRemoteAccessSession = async () => {
+      callTimes.push(Date.now() - start);
+      fake.calls.push("getSession");
+      return { remoteAccessSession: { arn: "session-1", status: "PENDING", device: fake.devices[0] } };
+    };
+    const driver = createAwsDeviceFarmDriver({ api: fake.api, env: CREDS, controls: () => controls() });
+    let caught: unknown;
+    const pending = driver.allocate(allocateCtx()).catch((e) => { caught = e; });
+    // 250+500+1000+2000 = 3750; 238 * 2500 = 595000 (total 598750); final clamped sleep = 1250 (total 600000).
+    const steps = [250, 500, 1000, 2000, ...Array.from({ length: 238 }, () => 2500), 1250];
+    for (const step of steps) {
+      await setImmediate();
+      assert.equal(caught, undefined);
+      t.mock.timers.tick(step);
+    }
+    await setImmediate();
+    await pending;
+    assert.ok(caught instanceof Error);
+    assert.match((caught as Error).message, /remote access session did not reach RUNNING/);
+    assert.equal(Date.now() - start, POLL_DEADLINE_MS);
+    assert.equal(callTimes.at(-1), POLL_DEADLINE_MS);
+    assert.equal(callTimes.length, 244);
+  });
+
+  await t.test("FAILED and ERRORED stop immediately without another sleep", async (t) => {
+    for (const status of ["FAILED", "ERRORED"] as const) {
+      const fake = fakeApi();
+      fake.status = status;
+      const driver = createAwsDeviceFarmDriver({ api: fake.api, env: CREDS, sleep: async () => { throw new Error("slept after terminal status"); }, controls: () => controls() });
+      await assert.rejects(driver.allocate(allocateCtx()), (e: Error) => e.message === `remote access session ${status}`);
+    }
+  });
+
+  await t.test("a RUNNING session on a different device still fails closed", async () => {
+    const fake = fakeApi();
+    fake.api.getRemoteAccessSession = async () => ({
+      remoteAccessSession: { arn: "session-1", status: "RUNNING", device: { ...fake.devices[0]!, arn: "other-device" } },
+    });
+    const driver = createAwsDeviceFarmDriver({ api: fake.api, env: CREDS, sleep: async () => {}, controls: () => controls() });
+    await assert.rejects(driver.allocate(allocateCtx()), /did not confirm the selected physical device/);
+  });
+});
+
+test("Device Farm upload poll uses the same exponential backoff and deadline clamp", async (t) => {
+  await t.test("upload backoff reaches SUCCEEDED on the 2500ms cap", async (t) => {
+    const start = Date.parse("2026-01-08T15:00:00Z");
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: start });
+    const fake = fakeApi();
+    const callTimes: number[] = [];
+    fake.api.getUpload = async () => {
+      callTimes.push(Date.now() - start);
+      fake.calls.push("getUpload");
+      return { upload: { arn: "upload-1", status: callTimes.length >= 6 ? "SUCCEEDED" : "PROCESSING" } };
+    };
+    const driver = createAwsDeviceFarmDriver({
+      api: fake.api,
+      env: CREDS,
+      putFile: async () => {},
+      controls: () => controls(),
+    });
+    let settled = false;
+    const pending = driver.prepareBuild!(
+      { format: "apk", path: "/tmp/app.apk", app_id: "com.example.app" },
+      allocateCtx(),
+    ).then((arn) => { settled = true; return arn; });
+    for (const step of [250, 500, 1000, 2000, 2500]) {
+      await setImmediate();
+      assert.equal(settled, false);
+      t.mock.timers.tick(step);
+    }
+    await setImmediate();
+    assert.equal(await pending, "upload-1");
+    assert.deepEqual(callTimes, [0, 250, 750, 1750, 3750, 6250]);
+  });
 });

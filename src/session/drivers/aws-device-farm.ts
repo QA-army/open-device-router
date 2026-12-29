@@ -14,6 +14,7 @@ import {
 
 /** Upload processing and session start. AWS documents waits of up to 10 minutes. */
 export const POLL_DEADLINE_MS = 600_000;
+const POLL_BACKOFF_MS = [250, 500, 1_000, 2_000, 2_500] as const;
 
 // ODR owns a single Device Farm lease. WebdriverIO attaches to the managed endpoint from that lease's
 // IAM-authenticated GetRemoteAccessSession response. https://docs.aws.amazon.com/devicefarm/latest/developerguide/appium-endpoint-interaction.html
@@ -175,12 +176,15 @@ export function createAwsDeviceFarmDriver(deps: DeviceFarmDriverDeps = {}): Driv
     // Device Farm can take several minutes to process an upload or start a session.
     const deadline = now() + POLL_DEADLINE_MS;
     let status: string | undefined;
+    let attempt = 0;
     for (;;) {
       status = await read();
       if (status === want) return;
       if (status === "FAILED" || status === "ERRORED") throw new Error(`${label} ${status}`);
-      if (now() > deadline) break;
-      await wait(2_500);
+      const remaining = deadline - now();
+      if (remaining <= 0) break;
+      const waitMs = POLL_BACKOFF_MS[Math.min(attempt++, POLL_BACKOFF_MS.length - 1)]!;
+      await wait(Math.min(waitMs, remaining));
     }
     throw new Error(`${label} did not reach ${want} (last status ${status ?? "unknown"})`);
   };
