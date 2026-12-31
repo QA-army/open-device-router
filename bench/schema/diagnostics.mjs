@@ -4,7 +4,7 @@ const operations = [
   [/\bbootstatus\b|boot did not complete/i, "Simulator boot"],
   [/\bscreenshot\b|\bscreencap\b/i, "Screenshot capture"],
   [/\binstall\b/i, "App installation"],
-  [/\blaunch\b/i, "App launch"],
+  [/\blaunch\b|\bmonkey\b|\bam start\b/i, "App launch"],
 ];
 
 export function sampleDiagnostic(error) {
