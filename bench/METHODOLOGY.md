@@ -65,6 +65,15 @@ A session file where no sample reached a device is treated like a cold-boot run 
 - Android session runs before the ATD image change (45094507461 and 45096049615) produced no usable sample: first a frame check that was stricter than this document, then taps blocked by a SystemUI "not responding" dialog. Run 45099915095 tried the aosp_atd image, which returns black screenshots.
 - The first workflow run (45075840572) is not in the results. Its Android job hit a harness bug, fixed in commit `5b5478d`: the emulator could not find the AVD that setup had created, so no sample started. Its iOS samples exist only as a workflow artifact.
 
+- **Android launch mechanism.** Samples launched the fixture app with `monkey`. On the
+  `system-images;android-36;google_apis_playstore;arm64-v8a` image `monkey` exits non-zero after
+  printing `SYS_KEYS has no physical keys but with factor 2.0%`, so every sample on that image
+  failed while the device itself was healthy, and the sanitised diagnostic read `Device measurement
+  failed`. Launch now resolves the launcher activity and starts it with `am start`, keeping `monkey`
+  as the fallback when no activity resolves. `launch` still ends when the activity has been started,
+  and the first frame stays a separate measurement. No published Android result comes from an API 36
+  image.
+
 ## SimBench (`odr bench`, schema `simbench/v1`)
 
 A benchmark anyone can run on their own Mac or Linux box with `npx @qa-army/opendevicerouter bench`, and that CI runs weekly on GitHub-hosted runner images (`bench-simbench-matrix`). It drives the platform tools directly (`xcrun simctl`; Android `emulator` and `adb`), not the session SDK, so it needs no agent-device install and measures the machine rather than a driver.

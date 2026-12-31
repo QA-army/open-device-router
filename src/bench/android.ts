@@ -111,20 +111,37 @@ export async function waitForBoot(sdk: AndroidSdk, emu: RunningEmulator): Promis
   throw new Error("boot did not complete within the timeout");
 }
 
+/** The launcher activity of `pkg` as `package/activity`, or null when it cannot be resolved. */
+async function launcherComponent(sdk: AndroidSdk, serial: string, pkg: string): Promise<string | null> {
+  const resolved = await trySh(sdk.adb, ["-s", serial, "shell", "cmd", "package", "resolve-activity", "--brief", "-c", "android.intent.category.LAUNCHER", pkg]);
+  const component = resolved?.trim().split("\n").pop()?.trim();
+  return component && component.includes("/") ? component : null;
+}
+
 export const android = {
   screenshot: (sdk: AndroidSdk, serial: string) => shBuffer(sdk.adb, ["-s", serial, "exec-out", "screencap", "-p"], 60_000),
   install: (sdk: AndroidSdk, serial: string, apk: string) => sh(sdk.adb, ["-s", serial, "install", "-r", "-t", apk]),
   uninstall: (sdk: AndroidSdk, serial: string, pkg: string) => trySh(sdk.adb, ["-s", serial, "uninstall", pkg]),
-  launch: (sdk: AndroidSdk, serial: string, pkg: string) => sh(sdk.adb, ["-s", serial, "shell", "monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1"]),
+  /**
+   * Starts the launcher activity and returns once it has been started, without waiting for its
+   * first frame. `am start` is the primary path because `monkey` exits non-zero on current system
+   * images (Android 36, google_apis_playstore): it reports "SYS_KEYS has no physical keys" and
+   * fails, which failed every Android sample on such an image even though the device was healthy.
+   * monkey stays as the fallback for a package whose launcher activity cannot be resolved.
+   */
+  async launch(sdk: AndroidSdk, serial: string, pkg: string): Promise<string> {
+    const component = await launcherComponent(sdk, serial, pkg);
+    if (!component) return sh(sdk.adb, ["-s", serial, "shell", "monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1"]);
+    return sh(sdk.adb, ["-s", serial, "shell", "am", "start", "-n", component]);
+  },
   /**
    * Starts the launcher activity with `am start -W`, which returns once the activity has drawn its
    * first frame (after the system splash on Android 12+). Returns Android's own TotalTime, or null
    * when the launcher activity cannot be resolved and monkey was used instead.
    */
   async launchWait(sdk: AndroidSdk, serial: string, pkg: string): Promise<number | null> {
-    const resolved = await trySh(sdk.adb, ["-s", serial, "shell", "cmd", "package", "resolve-activity", "--brief", "-c", "android.intent.category.LAUNCHER", pkg]);
-    const component = resolved?.trim().split("\n").pop()?.trim();
-    if (!component || !component.includes("/")) {
+    const component = await launcherComponent(sdk, serial, pkg);
+    if (!component) {
       await android.launch(sdk, serial, pkg);
       return null;
     }
